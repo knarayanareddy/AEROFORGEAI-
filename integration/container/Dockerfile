@@ -1,26 +1,70 @@
-# CAD/mesh adapter image. Runtime image digest must be recorded by the operator
-# before a result is described as reproducible. This image deliberately does
-# not bundle SU2; the solver remains a separate, independently versioned tool.
+# CAD/mesh/solver adapter image for the AeroForge external WP0/WP1 gates.
+#
+# The runtime image DIGEST must be recorded by the operator before a result is
+# described as reproducible. This file pins what can be pinned at build time
+# (OS package set, Python pins via integration/requirements.lock, and the
+# SU2 v8.6.0 OpenMP binary by SHA-256 below); it cannot know its own image
+# digest until a registry/host builds it. Capture build-time provenance with
+# integration/container/capture-provenance.sh (or equivalent) on a clean
+# Linux host and attach the output to the run record.
+#
+# This image is a sealed worker, not a physics gate: mesh/topology gates run
+# inside it, residual and physics verdicts stay NOT_RUN until calibrated
+# against real SU2 output.
 FROM python:3.11.11-slim-bookworm
+
+ARG SU2_VERSION=8.6.0
+ARG SU2_URL=https://github.com/su2code/SU2/releases/download/v8.6.0/SU2_v8.6.0_linux64-omp.zip
+ARG SU2_SHA256=b306dcb7e76caec54e376542916aae14a32abd6c2f6fa8b871ec10ffe80b41ac
+
+LABEL org.opencontainers.image.title="aeroforge-cad-mesh-runner" \
+      org.opencontainers.image.source="https://github.com/knarayanareddy/AEROFORGEAI-" \
+      org.opencontainers.image.description="Pinned CadQuery 2.5.2 + Gmsh 4.13.1 + SU2 v8.6.0 (OpenMP) runner for the AeroForge CAD/CFD gates. Digest not pinned at rest; capture after build." \
+      org.opencontainers.image.version="1"
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PYTHONNOUSERSITE=1 \
-    PYTHONPATH=/opt/aeroforge
+    PYTHONPATH=/opt/aeroforge \
+    AEROFORGE_SU2_HOME=/opt/su2 \
+    PATH=/opt/su2/bin:$PATH
 
+# libgomp1 is required by the OpenMP build of SU2 (linux64-omp). libgl1/libglu1
+# are required by the Gmsh/OCC wheels.
 RUN apt-get update \
- && apt-get install -y --no-install-recommends libgl1 libglu1-mesa libxrender1 libxext6 libsm6 \
+ && apt-get install -y --no-install-recommends libgl1 libglu1-mesa libxrender1 libxext6 libsm6 libgomp1 \
  && rm -rf /var/lib/apt/lists/* \
  && groupadd --gid 10001 aeroforge \
  && useradd --uid 10001 --gid 10001 --create-home --shell /usr/sbin/nologin aeroforge
 
-# This lock includes the exact CAD/mesh engines and Python dependencies. The
-# image digest and OS-package inventory still must be captured for run provenance.
+# Exact CAD/mesh engines and Python dependencies (hashes inside the lock).
 COPY integration/requirements.lock /tmp/requirements.lock
 RUN python -m pip install --no-cache-dir --disable-pip-version-check -r /tmp/requirements.lock \
  && rm /tmp/requirements.lock
+
+# Pinned SU2 v8.6.0 OpenMP binary. Download and verify SHA-256 before trusting
+# the archive; a mismatch fails the build. Override SU2_URL/SU2_SHA256 only via
+# a reviewed ARG change, never by editing the digest to fit a downloaded file.
+RUN python - "$SU2_URL" "$SU2_SHA256" /opt/su2 <<'PY'
+import hashlib
+import io
+import sys
+import urllib.request
+import zipfile
+
+url, expected, dest = sys.argv[1], sys.argv[2], sys.argv[3]
+with urllib.request.urlopen(url, timeout=300) as response:
+    data = response.read()
+actual = hashlib.sha256(data).hexdigest()
+if actual != expected:
+    sys.exit(f"SU2 archive SHA-256 mismatch: expected {expected}, got {actual}. Refusing to install.")
+zipfile.ZipFile(io.BytesIO(data)).extractall(dest)
+print(f"SU2 archive verified: {actual}")
+PY
+RUN chmod +x /opt/su2/bin/SU2_* /opt/su2/bin/FADO/*.py 2>/dev/null || true
 
 COPY integration/aeroforge_integration /opt/aeroforge/aeroforge_integration
 USER 10001:10001
 WORKDIR /work
 ENTRYPOINT ["python"]
+CMD ["-c", "import cadquery, gmsh; print('cadquery', cadquery.__version__, '| gmsh', gmsh.__version__)"]
