@@ -2,7 +2,7 @@ import React, { useState, useMemo } from 'react';
 import { motion } from 'framer-motion';
 import {
   Wind, Activity, Play, Settings, BarChart2,
-  CheckCircle, Layers, Download
+  Clock, Layers, Download
 } from 'lucide-react';
 import {
   LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip,
@@ -16,14 +16,11 @@ import {
   CFD_AGENT_STEPS
 } from '../../data/aeroforgeSimulationData';
 import { useInterval } from '../../utils/hooks';
-import { formatDuration } from '../../utils/design';
 
 // ── Mach Contour Visualization ─────────────────────────────────────────────────
 const MachContourViz: React.FC = () => {
-  const [animFrame, setAnimFrame] = useState(0);
-
-  useInterval(() => setAnimFrame(f => f + 1), 50);
-
+  // Synthetic, hand-built field for layout preview — NOT a solver output.
+  // Rendered statically; the old version oscillated every 50ms to feel "live".
   const getMachColor = (mach: number) => {
     // Subsonic: blue, transonic: green, supersonic: yellow, hypersonic: red
     if (mach < 1.5) return `hsl(220, 90%, ${30 + mach * 20}%)`;
@@ -60,16 +57,13 @@ const MachContourViz: React.FC = () => {
           else if (xN < shock2x) mach = 5.5 - 1.2 - (xN - shock1x) * 4 - yN * 0.2;
           else mach = 5.5 - 2.0 - (xN - shock2x) * 3 - yN * 0.1;
           mach = Math.max(1.2, Math.min(5.8, mach));
-
-          // Add slight oscillation for realism
-          mach += Math.sin(animFrame * 0.05 + col * 0.3 + row * 0.2) * 0.04;
         }
 
         arr.push({ row, col, mach, inDuct, onWall });
       }
     }
     return arr;
-  }, [animFrame]);
+  }, []);
 
   return (
     <div className="relative rounded-xl overflow-hidden" style={{ background: '#020814' }}>
@@ -107,7 +101,7 @@ const MachContourViz: React.FC = () => {
           </div>
         </div>
         <div className="absolute bottom-2 left-2 text-xs font-mono" style={{ color: 'rgba(255,255,255,0.4)' }}>
-          rhoCentralFoam · k-ω SST · 4.2M cells
+          synthetic field · not a solver output
         </div>
       </div>
 
@@ -172,9 +166,19 @@ const SolverConfigPanel: React.FC = () => {
 
   return (
     <div className="space-y-4">
+      {/* Configuration preview — nothing here is applied; no solver is attached */}
+      <p className="text-xs px-1" role="note" style={{ color: '#8ba8cc' }}>
+        Configuration preview only. These controls describe how a future Phase 2 solve would be
+        set up; they are transmitted nowhere and no launch occurs from this panel.
+      </p>
+
       {/* Boundary Conditions */}
       <div>
-        <div className="af-section-label mb-2">BOUNDARY CONDITIONS (CEP)</div>
+        <div className="af-section-label mb-2">BOUNDARY CONDITIONS — DERIVED FROM ISA · preview of the CEP handoff</div>
+        <p className="text-xs mb-2" style={{ color: '#7688a6' }}>
+          These are the values a future CEP package would carry, computed locally from the ISA table.
+          No CEP file exists and nothing has been handed to any solver.
+        </p>
         <div className="af-terminal rounded-lg p-3">
           <div className="space-y-1 text-xs font-mono">
             {[
@@ -266,8 +270,13 @@ const SolverConfigPanel: React.FC = () => {
         </div>
       </div>
 
-      <button className="af-btn-primary w-full flex items-center justify-center gap-2">
-        <Play size={14} /> Launch CFD Simulation
+      <button
+        className="af-btn-primary w-full flex items-center justify-center gap-2"
+        disabled
+        title="No solver is attached in this build. Launching happens through the WP1/WP4 job path with a loopback runner — see docs/external-agent-run-status.md."
+        style={{ opacity: 0.5, cursor: 'not-allowed' }}
+      >
+        <Play size={14} /> Launch CFD Simulation — unavailable in this build
       </button>
     </div>
   );
@@ -304,7 +313,7 @@ const CFDAgentPanel: React.FC = () => {
             WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent',
           }}>CFD Agent — Phase 2</h2>
           <p className="text-xs" style={{ color: '#7688a6' }}>
-            CAD→CFD Handoff · OpenFOAM rhoCentralFoam · k-ω SST · 4.2M cells
+            Synthetic field · derived KPIs · no solver is attached — Phase 2 target, not a result
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -337,15 +346,15 @@ const CFDAgentPanel: React.FC = () => {
           {
             label: 'Capture Ratio',
             value: 'n/a',
-            target: '>0.90',
-            ok: true,
+            target: '>0.90 — needs CFD',
+            ok: null as boolean | null,
             color: '#9f5ffb',
           },
           {
             label: 'Solver Residual',
             value: 'no run',
-            target: '<1×10⁻⁵',
-            ok: true,
+            target: '<1×10⁻⁵ — needs a solve',
+            ok: null as boolean | null,
             color: '#ffaa00',
           },
         ].map((kpi) => (
@@ -356,8 +365,11 @@ const CFDAgentPanel: React.FC = () => {
           >
             <div className="text-xs mb-1" style={{ color: '#7688a6' }}>{kpi.label}</div>
             <div className="text-sm font-bold font-mono" style={{ color: kpi.color }}>{kpi.value}</div>
-            <div className="text-xs mt-0.5" style={{ color: kpi.ok ? '#00ff88' : '#ffaa00', fontSize: '10px' }}>
-              {kpi.ok ? '✓' : '⚠'} {kpi.target}
+            <div
+              className="text-xs mt-0.5"
+              style={{ color: kpi.ok === null ? '#7688a6' : kpi.ok ? '#00ff88' : '#ffaa00', fontSize: '10px' }}
+            >
+              {kpi.ok === null ? '—' : kpi.ok ? '✓' : '⚠'} {kpi.target}
             </div>
           </div>
         ))}
@@ -505,6 +517,10 @@ const CFDAgentPanel: React.FC = () => {
           {/* ── CFD Pipeline ── */}
           {activeTab === 'pipeline' && (
             <div className="space-y-3">
+              <div className="text-xs px-1 pb-1" style={{ color: '#7688a6' }}>
+                These stages have not run. No solver is attached to this panel; WP1 evidence is in
+                docs/external-agent-run-status.md (residuals did not reach −8; physics NOT_RUN).
+              </div>
               {CFD_AGENT_STEPS.map((step, i) => (
                 <motion.div
                   key={step.id}
@@ -516,22 +532,19 @@ const CFDAgentPanel: React.FC = () => {
                 >
                   <div
                     className="w-7 h-7 rounded-full flex items-center justify-center flex-shrink-0 mt-0.5"
-                    style={{ background: 'rgba(0,255,136,0.1)', border: '1px solid rgba(0,255,136,0.25)' }}
+                    style={{ background: 'rgba(118,136,166,0.08)', border: '1px solid rgba(118,136,166,0.25)' }}
                   >
-                    <CheckCircle size={14} style={{ color: '#00ff88' }} />
+                    <Clock size={14} style={{ color: '#7688a6' }} />
                   </div>
                   <div className="flex-1">
                     <div className="flex items-center gap-2 mb-1">
                       <span className="text-xs font-semibold" style={{ color: '#e8f4ff' }}>{step.label}</span>
-                      <span className="af-badge-pass">COMPLETE</span>
-                      <span className="text-xs font-mono ml-auto" style={{ color: '#7688a6' }}>
-                        {formatDuration(step.duration)}
-                      </span>
+                      <span className="af-badge-info" style={{ background: 'rgba(118,136,166,0.12)', color: '#8ba8cc' }}>NOT RUN</span>
                     </div>
                     <div className="text-xs" style={{ color: '#7688a6' }}>{step.description}</div>
                     {step.output && (
                       <div className="mt-2 p-2 rounded text-xs font-mono"
-                        style={{ background: 'rgba(0,0,0,0.4)', color: '#a8d8ff', borderLeft: '2px solid #00ff88' }}>
+                        style={{ background: 'rgba(0,0,0,0.4)', color: '#8ba8cc', borderLeft: '2px solid #7688a6' }}>
                         {step.output}
                       </div>
                     )}
@@ -554,27 +567,17 @@ const CFDAgentPanel: React.FC = () => {
             <span className="text-xs font-semibold" style={{ color: '#e8f4ff' }}>Shock Structure Analysis</span>
           </div>
           <div className="space-y-2 text-xs">
-            {[
-              ...A.performance.chain.steps.map((st, i) => ({
-                label: `Shock ${i + 1} angle β${i === 0 ? '₁' : '₂'}`,
-                value: `${st.shock.betaDeg.toFixed(2)}°`,
-                status: 'pass' as const,
-              })),
-              { label: 'Separation bubble', value: 'x/L=0.82', status: 'warn' },
-              { label: 'Normal shock standoff', value: '2.1mm', status: 'pass' },
-              { label: 'Cowl shock alignment', value: '+3.2mm', status: 'warn' },
-            ].map(item => (
-              <div key={item.label} className="flex items-center justify-between py-1 border-b"
+            {A.performance.chain.steps.map((st, i) => (
+              <div key={i} className="flex items-center justify-between py-1 border-b"
                 style={{ borderColor: 'rgba(0,212,255,0.05)' }}>
-                <span style={{ color: '#8ba8cc' }}>{item.label}</span>
-                <div className="flex items-center gap-2">
-                  <span className="font-mono" style={{ color: '#00d4ff' }}>{item.value}</span>
-                  <span className={`af-badge-${item.status}`} style={{ fontSize: '9px', padding: '1px 6px' }}>
-                    {item.status.toUpperCase()}
-                  </span>
-                </div>
+                <span style={{ color: '#8ba8cc' }}>Shock {i + 1} angle β{i === 0 ? '₁' : '₂'}</span>
+                <span className="font-mono" style={{ color: '#00d4ff' }} title="Analytic oblique-shock value, not a CFD measurement">{st.shock.betaDeg.toFixed(2)}°</span>
               </div>
             ))}
+            <div className="pt-2" style={{ color: '#7688a6' }}>
+              Separation location, normal-shock standoff and cowl alignment require an
+              executed solver. None has run for this design — nothing is shown.
+            </div>
           </div>
         </div>
 
@@ -584,23 +587,12 @@ const CFDAgentPanel: React.FC = () => {
             <span className="text-xs font-semibold" style={{ color: '#e8f4ff' }}>Mesh Quality Report</span>
           </div>
           <div className="space-y-2 text-xs">
-            {[
-              { label: 'Total cells', value: '4.2M', ok: true },
-              { label: 'y⁺ (near wall)', value: '≈0.98', ok: true },
-              { label: 'Max non-orthogonality', value: '42°', ok: true },
-              { label: 'Max aspect ratio', value: '45', ok: true },
-              { label: 'Refinement levels', value: '8', ok: true },
-              { label: 'BL layers', value: '20', ok: true },
-            ].map(item => (
-              <div key={item.label} className="flex items-center justify-between py-1 border-b"
-                style={{ borderColor: 'rgba(0,212,255,0.05)' }}>
-                <span style={{ color: '#8ba8cc' }}>{item.label}</span>
-                <div className="flex items-center gap-2">
-                  <span className="font-mono" style={{ color: '#9f5ffb' }}>{item.value}</span>
-                  <span style={{ color: '#00ff88' }}>✓</span>
-                </div>
-              </div>
-            ))}
+            <p style={{ color: '#7688a6' }}>
+              No inlet mesh exists for this design that this build can point at. Mesh quality
+              (cell count, y⁺, orthogonality, aspect ratio, boundary-layer layers) must come
+              from the mesher and the solver log — never typed into a UI fixture — so nothing
+              is shown here. WP1 evidence: docs/external-agent-run-status.md.
+            </p>
           </div>
         </div>
 
@@ -610,25 +602,11 @@ const CFDAgentPanel: React.FC = () => {
             <span className="text-xs font-semibold" style={{ color: '#e8f4ff' }}>CFD Export Package</span>
           </div>
           <div className="space-y-2">
-            {[
-              { label: 'Mach field (VTK)', size: '184 MB', color: '#00d4ff' },
-              { label: 'Pressure field (VTK)', size: '156 MB', color: '#9f5ffb' },
-              { label: 'Temperature field (VTK)', size: '143 MB', color: '#ffaa00' },
-              { label: 'Wall data (CSV)', size: '2.1 MB', color: '#00ff88' },
-              { label: 'Force coefficients (CSV)', size: '48 KB', color: '#00ff88' },
-              { label: 'Design report (PDF)', size: '3.8 MB', color: '#8ba8cc' },
-            ].map((f) => (
-              <button
-                key={f.label}
-                className="w-full flex items-center justify-between p-2 rounded text-xs transition-colors text-left"
-                style={{ background: 'rgba(0,0,0,0.3)', border: '1px solid rgba(0,212,255,0.06)' }}
-                onMouseEnter={e => (e.currentTarget.style.background = 'rgba(0,212,255,0.06)')}
-                onMouseLeave={e => (e.currentTarget.style.background = 'rgba(0,0,0,0.3)')}
-              >
-                <span style={{ color: f.color }}>↓ {f.label}</span>
-                <span style={{ color: '#7688a6' }}>{f.size}</span>
-              </button>
-            ))}
+            <p className="text-xs" style={{ color: '#7688a6' }}>
+              No solver has run for this design, so there is no field output to export.
+              Nothing is offered for download — an export control gates on signed, verified
+              evidence, and none exists here. See docs/external-agent-run-status.md.
+            </p>
           </div>
         </div>
       </div>

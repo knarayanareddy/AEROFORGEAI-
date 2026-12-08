@@ -3,7 +3,7 @@ import { motion } from 'framer-motion';
 import {
   LayoutDashboard, Layers, Wind, Box, Share2,
   CheckSquare, TrendingUp, Download, ChevronRight,
-  Cpu, Zap, Activity } from 'lucide-react';
+  Zap, Activity } from 'lucide-react';
 import type { AppSection } from '../../types/aeroforge';
 
 interface SidebarItem {
@@ -28,7 +28,7 @@ const SIDEBAR_ITEMS: SidebarItem[] = [
     sublabel: 'Real Euler solve',
     icon: <Activity size={16} />,
     phase: 'P1',
-    badge: 'LIVE',
+    badge: 'REAL',
   },
   {
     id: 'cad-agent',
@@ -44,7 +44,7 @@ const SIDEBAR_ITEMS: SidebarItem[] = [
     sublabel: 'Simulation pipeline',
     icon: <Wind size={16} />,
     phase: 'P2',
-    badge: 'RUNNING',
+    badge: 'DEMO',
   },
   {
     id: 'geometry-engine',
@@ -90,8 +90,8 @@ const PHASE_COLORS: Record<string, string> = {
 };
 
 const BADGE_COLORS: Record<string, { bg: string; text: string }> = {
-  ACTIVE: { bg: 'rgba(0,255,136,0.12)', text: '#00ff88' },
-  RUNNING: { bg: 'rgba(255,170,0,0.12)', text: '#ffaa00' },
+  REAL: { bg: 'rgba(0,255,136,0.12)', text: '#00ff88' },
+  DEMO: { bg: 'rgba(255,170,0,0.12)', text: '#ffaa00' },
 };
 
 interface AeroForgeSidebarProps {
@@ -111,32 +111,6 @@ const AeroForgeSidebar: React.FC<AeroForgeSidebarProps> = ({
         borderRight: '1px solid rgba(0, 212, 255, 0.08)',
       }}
     >
-      {/* ── LLM Provider Banner ─────────────────────────── */}
-      <div
-        className="mx-3 mt-3 mb-2 p-2.5 rounded-lg"
-        style={{
-          background: 'rgba(0, 212, 255, 0.05)',
-          border: '1px solid rgba(0, 212, 255, 0.1)',
-        }}
-      >
-        <div className="flex items-center gap-2 mb-1.5">
-          <Cpu size={12} style={{ color: '#00d4ff' }} />
-          <span className="text-xs font-semibold" style={{ color: '#00d4ff' }}>LLM: Ollama</span>
-          <div className="ml-auto flex items-center gap-1">
-            <div className="w-1.5 h-1.5 rounded-full" style={{ background: '#00ff88' }} />
-            <span className="text-xs" style={{ color: '#00ff88' }}>LOCAL</span>
-          </div>
-        </div>
-        <div className="text-xs" style={{ color: '#7688a6' }}>qwen2.5-coder:32b</div>
-        <div className="mt-1.5 af-progress-bar">
-          <div className="af-progress-fill" style={{ width: '34%' }} />
-        </div>
-        <div className="flex justify-between mt-1">
-          <span className="text-xs" style={{ color: '#7688a6' }}>VRAM</span>
-          <span className="text-xs" style={{ color: '#8ba8cc' }}>28.4 / 80 GB</span>
-        </div>
-      </div>
-
       {/* ── Nav Items ───────────────────────────────────── */}
       <nav className="flex-1 px-2 py-1">
         <div className="af-section-label mt-2 mb-1 px-2">NAVIGATION</div>
@@ -230,7 +204,7 @@ const AeroForgeSidebar: React.FC<AeroForgeSidebarProps> = ({
           LEVEL 2 — SUPERVISED
         </div>
         <div className="text-xs mt-0.5" style={{ color: '#7688a6' }}>
-          AI runs full pipeline, engineer reviews output
+          Design target (§1.3.5) — configuration, not measured activity
         </div>
         <div className="flex gap-1 mt-2">
           {[0, 1, 2, 3, 4].map((lvl) => (

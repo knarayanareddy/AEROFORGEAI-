@@ -1,8 +1,8 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Sparkles, CheckCircle, AlertTriangle, Clock,
-  Layers, Settings, Download, ChevronRight, Play,
+  Layers, Settings, ChevronRight, Play,
   RefreshCw, Info, Lock, Unlock
 } from 'lucide-react';
 import {
@@ -14,7 +14,6 @@ import { analyseInlet, DESIGN_POINT, evaluateInletRules } from '../../lib/inletD
 import { ProvenanceChip } from '../common/Provenance';
 import { parseDesignIntent, describeIntent, type DesignIntent } from '../../lib/designIntent';
 import { getMaterial } from '../../lib/materials';
-import { formatDuration } from '../../utils/design';
 import type { AgentStep, GeometryParameter } from '../../types/aeroforge';
 
 // ── Geometry SVG Visualizer ────────────────────────────────────────────────────
@@ -189,47 +188,22 @@ const ScramjetInletSVG: React.FC<{ params: GeometryParameter[] }> = ({ params })
   );
 };
 
-// ── Typewriter prompt ──────────────────────────────────────────────────────────
-const DEMO_PROMPTS = [
+// ── Prompt box ─────────────────────────────────────────────────────────────
+// Example prompts are static chips that fill the textarea on click. The old
+// panel auto-typed them character by character to look like a live agent;
+// nothing was being generated then either.
+const EXAMPLE_PROMPTS = [
   'Design a mixed-compression scramjet inlet for Mach 5.5 cruise, total pressure recovery > 0.85, mass flow rate 12 kg/s, optimize for minimum cowl drag, titanium alloy manufacturing',
   'Generate a convergent-divergent bell nozzle with area ratio 8:1 for M=3.0 exit, Inconel 718 material, max pressure 12 MPa, thrust vectoring capable',
   'Design a NACA 0012 airfoil wing section for chord 2.5m, optimize for Cl/Cd at Mach 0.72, include leading edge droop for stall margin',
 ];
 
-const TypewriterPrompt: React.FC<{ onSubmit: (p: string) => void; disabled?: boolean }> = ({ onSubmit, disabled }) => {
+const PromptBox: React.FC<{ onSubmit: (p: string) => void }> = ({ onSubmit }) => {
   const [text, setText] = useState('');
-  const [promptIdx, setPromptIdx] = useState(0);
-  const [isTyping, setIsTyping] = useState(true);
-  const [charIdx, setCharIdx] = useState(0);
-  const [userInput, setUserInput] = useState('');
-  const [isUserMode, setIsUserMode] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
-  useEffect(() => {
-    if (isUserMode) return;
-    if (isTyping) {
-      const t = setTimeout(() => {
-        const target = DEMO_PROMPTS[promptIdx];
-        if (charIdx < target.length) {
-          setText(target.slice(0, charIdx + 1));
-          setCharIdx(charIdx + 1);
-        } else {
-          setIsTyping(false);
-          setTimeout(() => {
-            setIsTyping(true);
-            setCharIdx(0);
-            setText('');
-            setPromptIdx((promptIdx + 1) % DEMO_PROMPTS.length);
-          }, 3500);
-        }
-      }, 28);
-      return () => clearTimeout(t);
-    }
-  }, [charIdx, isTyping, promptIdx, isUserMode]);
-
   const handleSubmit = () => {
-    const val = isUserMode ? userInput : text;
-    if (val.trim()) onSubmit(val);
+    if (text.trim()) onSubmit(text);
   };
 
   return (
@@ -245,42 +219,43 @@ const TypewriterPrompt: React.FC<{ onSubmit: (p: string) => void; disabled?: boo
           <div className="text-xs mb-2" style={{ color: '#7688a6' }}>
             {'>'} Natural language design intent:
           </div>
-          {isUserMode ? (
-            <textarea
-              ref={textareaRef}
-              value={userInput}
-              onChange={e => setUserInput(e.target.value)}
-              className="w-full bg-transparent border-none outline-none text-sm resize-none"
-              style={{ color: '#a8d8ff', fontFamily: 'inherit', minHeight: '80px' }}
-              placeholder="Describe your aerospace component design..."
-              autoFocus
-            />
-          ) : (
-            <div
-              className="text-sm cursor-text min-h-[80px]"
-              style={{ color: '#a8d8ff' }}
-              onClick={() => setIsUserMode(true)}
-            >
-              {text}
-              <span className="af-cursor" />
-            </div>
-          )}
+          <textarea
+            ref={textareaRef}
+            value={text}
+            onChange={e => setText(e.target.value)}
+            className="w-full bg-transparent border-none outline-none text-sm resize-none"
+            style={{ color: '#a8d8ff', fontFamily: 'inherit', minHeight: '80px' }}
+            placeholder="Describe your aerospace component design..."
+            autoFocus
+          />
         </div>
       </div>
 
+      {/* Example prompts — click to fill, edit freely */}
+      <div className="flex flex-wrap gap-2 mt-3">
+        <span className="text-xs self-center" style={{ color: '#7688a6' }}>Examples:</span>
+        {EXAMPLE_PROMPTS.map((p) => (
+          <button
+            key={p.slice(0, 40)}
+            onClick={() => { setText(p); textareaRef.current?.focus(); }}
+            className="text-xs px-2 py-1 rounded transition-colors"
+            style={{
+              background: 'rgba(0,212,255,0.06)',
+              border: '1px solid rgba(0,212,255,0.15)',
+              color: '#8ba8cc',
+            }}
+            title={p}
+          >
+            {p.length > 64 ? `${p.slice(0, 64)}…` : p}
+          </button>
+        ))}
+      </div>
+
       <div className="flex items-center gap-2 mt-3">
-        <button
-          onClick={() => setIsUserMode(!isUserMode)}
-          className="af-btn-secondary text-xs py-2 px-3"
-        >
-          {isUserMode ? '⟵ Use Demo Prompt' : '✎ Custom Prompt'}
-        </button>
         <div className="flex-1" />
         <button
           onClick={handleSubmit}
-          disabled={disabled}
           className="af-btn-primary flex items-center gap-2"
-          style={{ opacity: disabled ? 0.5 : 1, cursor: disabled ? 'not-allowed' : 'pointer' }}
         >
           <Sparkles size={14} />
           Run CAD Agent
@@ -346,13 +321,6 @@ const AgentStepCard: React.FC<{ step: AgentStep; index: number }> = ({ step, ind
             </span>
           </div>
         </div>
-
-        {/* Duration */}
-        {step.duration !== undefined && (
-          <span className="text-xs font-mono" style={{ color: '#7688a6' }}>
-            {formatDuration(step.duration)}
-          </span>
-        )}
 
         <ChevronRight
           size={12}
@@ -512,20 +480,10 @@ const CADAgentPanel: React.FC = () => {
   // physics is re-solved from it, and the result is shown row by row.
   const [intent, setIntent] = useState<DesignIntent | null>(null);
   const rules = evaluateInletRules(analysis);
-  const [agentRunning, setAgentRunning] = useState(false);
-  const [pipelineComplete, setPipelineComplete] = useState(true);
-  const [steps, setSteps] = useState<AgentStep[]>(CAD_AGENT_STEPS);
-  const timersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
-
-  // Clear any pending pipeline timers on unmount.
-  useEffect(() => () => {
-    timersRef.current.forEach(clearTimeout);
-  }, []);
-
-  const later = (fn: () => void, ms: number) => {
-    const id = setTimeout(fn, ms);
-    timersRef.current.push(id);
-  };
+  const [pipelineComplete, setPipelineComplete] = useState(false);
+  const [steps, setSteps] = useState<AgentStep[]>(() =>
+    CAD_AGENT_STEPS.map(s => ({ ...s, status: 'pending', progress: 0, output: '', duration: undefined })),
+  );
 
   const handleParamChange = (id: string, value: number) => {
     const next = geoParams.map(p => (p.id === id ? { ...p, value } : p));
@@ -544,8 +502,6 @@ const CADAgentPanel: React.FC = () => {
   };
 
   const handleRunAgent = (prompt: string) => {
-    if (agentRunning) return; // re-entry guard: one pipeline at a time
-
     // 1. Parse the prompt into a checked design point. Fields the parser could
     //    not find are reported as defaults rather than invented.
     const parsed = parseDesignIntent(prompt);
@@ -565,14 +521,11 @@ const CADAgentPanel: React.FC = () => {
       }),
     );
 
-    setAgentRunning(true);
     setPipelineComplete(false);
-    setSteps(prev => prev.map((s, i) => ({ ...s, status: i === 0 ? 'running' : 'pending', progress: 0 })));
 
-    // 4. The timeline below is a *simulated* progress animation. It is labelled
-    //    as such on screen; no CAD kernel runs. Its step outputs are replaced
-    //    with the values this particular prompt produced, so the animation at
-    //    least narrates the real calculation.
+    // 4. Every stage is completed synchronously with the values this prompt
+    //    produced. No CAD kernel runs; the outputs below are the deterministic
+    //    in-browser parse + physics, labelled as such on screen.
     const outputs: Record<string, string> = {
       'step-01': `${parsed.mach.source === 'parsed' ? 'Read' : 'Defaulted'} M ${parsed.design.mach} · ${(parsed.design.altitudeM / 1000).toFixed(1)} km · ${parsed.design.rampAnglesDeg.length} ramps`,
       'step-02': `Shock chain attached: M_iso ${next.performance.isolatorMach.toFixed(2)}, p/p∞ ${next.performance.pressureRatio.toFixed(2)}`,
@@ -581,32 +534,14 @@ const CADAgentPanel: React.FC = () => {
       'step-05': `${next.thermal.verdict === 'fail' ? 'Material FAILS the wall check' : 'Material within allowables'}`,
       'step-06': `${evaluateInletRules(next).filter(r => r.status === 'pass').length} rules pass of ${evaluateInletRules(next).length}`,
     };
-    setSteps(prev => prev.map(s => ({ ...s, output: outputs[s.id] ?? s.output })));
-
-    let idx = 0;
-    const runStep = () => {
-      if (idx >= CAD_AGENT_STEPS.length) {
-        setAgentRunning(false);
-        setPipelineComplete(true);
-        return;
-      }
-      setSteps(prev => prev.map((s, i) => ({
-        ...s,
-        status: i < idx ? 'complete' : i === idx ? 'running' : 'pending',
-        progress: i === idx ? 75 : i < idx ? 100 : 0,
-      })));
-      const duration = (CAD_AGENT_STEPS[idx].duration ?? 1) * 200;
-      later(() => {
-        setSteps(prev => prev.map((s, i) => ({
-          ...s,
-          status: i <= idx ? 'complete' : i === idx + 1 ? 'running' : 'pending',
-          progress: i <= idx ? 100 : 0,
-        })));
-        idx++;
-        later(runStep, 400);
-      }, Math.min(duration, 2000));
-    };
-    runStep();
+    setSteps(prev => prev.map(s => ({
+      ...s,
+      status: 'complete',
+      progress: 100,
+      duration: undefined,
+      output: outputs[s.id] ?? s.output,
+    })));
+    setPipelineComplete(true);
   };
 
   const tabs = [
@@ -629,12 +564,11 @@ const CADAgentPanel: React.FC = () => {
           <div>
             <h2 className="text-lg font-bold af-gradient-text">CAD Agent — Phase 1</h2>
             <p className="text-xs" style={{ color: '#7688a6' }}>
-              Natural Language → Parametric Aerospace Geometry · FreeCAD · STEP/IGES/STL
+              Natural Language → design point → derived shock-chain re-solve · no CAD kernel attached
             </p>
           </div>
           <div className="flex items-center gap-2">
-            <span className="af-badge-pass">P1 ACTIVE</span>
-            {agentRunning && <span className="af-badge-info animate-pulse">RUNNING</span>}
+            <span className="af-badge-pass">P1</span>
           </div>
         </div>
 
@@ -649,7 +583,7 @@ const CADAgentPanel: React.FC = () => {
             />
             <span className="af-badge-info ml-auto">local parser · no LLM</span>
           </div>
-          <TypewriterPrompt onSubmit={handleRunAgent} disabled={agentRunning} />
+          <PromptBox onSubmit={handleRunAgent} />
 
           {intent && (
             <div className="mt-3 pt-3 space-y-1.5" style={{ borderTop: '1px solid rgba(0,212,255,0.10)' }}>
@@ -785,10 +719,7 @@ const CADAgentPanel: React.FC = () => {
               <span className="text-xs font-semibold" style={{ color: '#e8f4ff' }}>Geometry Viewport</span>
             </div>
             <div className="flex items-center gap-2">
-              <span className="text-xs" style={{ color: '#7688a6' }}>FreeCAD · STEP</span>
-              <button className="af-btn-secondary py-1 px-2 text-xs flex items-center gap-1">
-                <Download size={11} /> Export
-              </button>
+              <span className="text-xs" style={{ color: '#7688a6' }} title="No CAD kernel is attached; the viewport renders an illustrative profile from the parsed parameters.">illustrative profile · no CAD kernel</span>
             </div>
           </div>
           <div className="af-cad-viewport af-scanline">
@@ -861,8 +792,8 @@ const CADAgentPanel: React.FC = () => {
         <div className="af-glass-card p-4">
           <div className="flex items-center gap-2 mb-3">
             <Info size={13} style={{ color: '#00d4ff' }} />
-            <span className="text-xs font-semibold" style={{ color: '#e8f4ff' }}>Extracted Requirements</span>
-            <span className="af-badge-pass ml-auto">{SCRAMJET_INLET_REQUIREMENTS.length} parsed</span>
+            <span className="text-xs font-semibold" style={{ color: '#e8f4ff' }}>Design Requirements</span>
+            <span className="af-badge-info ml-auto" title="Design-point reference rows from the fixture — typed, not extracted from your prompt. Prompt parsing is shown above.">design point</span>
           </div>
           <div className="space-y-1.5">
             {SCRAMJET_INLET_REQUIREMENTS.map((req) => (
@@ -887,36 +818,22 @@ const CADAgentPanel: React.FC = () => {
             initial={{ opacity: 0, scale: 0.95 }}
             animate={{ opacity: 1, scale: 1 }}
             className="af-glass-card p-4"
-            style={{ border: '1px solid rgba(0,255,136,0.2)' }}
+            style={{ border: '1px solid rgba(0,212,255,0.15)' }}
           >
-            <div className="flex items-center gap-2 mb-3">
-              <Download size={13} style={{ color: '#00ff88' }} />
-              <span className="text-xs font-semibold" style={{ color: '#e8f4ff' }}>Export Package Ready</span>
-              <span className="af-badge-pass ml-auto">COMPLETE</span>
+            <div className="flex items-center gap-2 mb-2">
+              <Info size={13} style={{ color: '#00d4ff' }} />
+              <span className="text-xs font-semibold" style={{ color: '#e8f4ff' }}>Parse + Physics Computed</span>
+              <ProvenanceChip
+                source="derived"
+                detail="Deterministic in-browser intent parse and oblique-shock re-solve. No CAD kernel is attached and no artifact is produced."
+                className="ml-auto"
+              />
             </div>
-            <div className="grid grid-cols-3 gap-2">
-              {['STEP', 'IGES', 'STL', 'BREP', 'PDF', 'JSON'].map((fmt) => (
-                <button
-                  key={fmt}
-                  className="py-2 rounded-lg text-xs font-semibold font-mono transition-all"
-                  style={{
-                    background: 'rgba(0,212,255,0.06)',
-                    border: '1px solid rgba(0,212,255,0.15)',
-                    color: '#00d4ff',
-                  }}
-                  onMouseEnter={e => {
-                    (e.currentTarget as HTMLButtonElement).style.background = 'rgba(0,212,255,0.15)';
-                    (e.currentTarget as HTMLButtonElement).style.transform = 'translateY(-1px)';
-                  }}
-                  onMouseLeave={e => {
-                    (e.currentTarget as HTMLButtonElement).style.background = 'rgba(0,212,255,0.06)';
-                    (e.currentTarget as HTMLButtonElement).style.transform = 'none';
-                  }}
-                >
-                  ↓ {fmt}
-                </button>
-              ))}
-            </div>
+            <p className="text-xs" style={{ color: '#7688a6' }}>
+              The outputs above are the deterministic parse and shock-chain re-solve for this prompt — nothing else ran.
+              No STEP, IGES, STL, BREP, PDF or JSON artifact exists yet. Exports unlock when the CAD worker and the
+              CEP path are attached (see the WP1 record in docs/external-agent-run-status.md), not before.
+            </p>
           </motion.div>
         )}
       </div>

@@ -1,7 +1,6 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState } from 'react';
 import { motion } from 'framer-motion';
 import { Search, Database, Share2 } from 'lucide-react';
-import { useInterval } from '../../utils/hooks';
 
 // ── Knowledge graph SVG visualization ─────────────────────────────────────────
 interface GraphNode {
@@ -46,9 +45,6 @@ const NODE_COLORS: Record<GraphNode['type'], string> = {
 const InteractiveKnowledgeGraph: React.FC = () => {
   const [hoveredNode, setHoveredNode] = useState<string | null>(null);
   const [selectedNode, setSelectedNode] = useState<string | null>('n01');
-  const [animOffset, setAnimOffset] = useState(0);
-
-  useInterval(() => setAnimOffset(o => (o + 1) % 100), 80);
 
   const getNodeById = (id: string) => GRAPH_NODES.find(n => n.id === id);
   const activeNode = selectedNode ? getNodeById(selectedNode) : null;
@@ -86,7 +82,7 @@ const InteractiveKnowledgeGraph: React.FC = () => {
                 stroke={isActive ? 'rgba(0,212,255,0.5)' : 'rgba(0,212,255,0.1)'}
                 strokeWidth={isActive ? 0.5 : 0.3}
                 markerEnd="url(#arrow)"
-                strokeDasharray={isActive ? `${animOffset % 10} 5` : ''}
+                strokeDasharray={isActive ? '4 4' : ''}
               />
             );
           })
@@ -205,34 +201,19 @@ const SAMPLE_QUERIES = [
 const GraphRAGQuery: React.FC = () => {
   const [query, setQuery] = useState('');
   const [result, setResult] = useState('');
-  const [loading, setLoading] = useState(false);
   const [history, setHistory] = useState(SAMPLE_QUERIES.slice(0, 2));
-  // Sequence number so stale responses can't overwrite newer ones,
-  // plus timer cleanup on unmount.
-  const seqRef = useRef(0);
-  const timersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
-
-  useEffect(() => () => {
-    timersRef.current.forEach(clearTimeout);
-  }, []);
 
   const handleQuery = (q: string) => {
-    const seq = ++seqRef.current;
-    setLoading(true);
     setQuery(q);
-    const id = setTimeout(() => {
-      if (seq !== seqRef.current) return; // a newer query superseded this one
-      const match = SAMPLE_QUERIES.find(s => s.q === q);
-      // A query the fixture does not cover is reported as uncovered. The old
-      // fallback invented a node count, which read as a retrieval result.
-      const res = match?.result
-        ?? `No result for “${q}”. This demo ships ${SAMPLE_QUERIES.length} pre-answered queries `
-          + `and has no retrieval backend, so it cannot search for anything else.`;
-      setResult(res);
-      setHistory(prev => [{ q, result: res }, ...prev.slice(0, 4)]);
-      setLoading(false);
-    }, 800);
-    timersRef.current.push(id);
+    const match = SAMPLE_QUERIES.find(s => s.q === q);
+    // A query the fixture does not cover is reported as uncovered. The old
+    // fallback invented a node count, which read as a retrieval result.
+    // Synchronous: there is no retrieval work to wait for.
+    const res = match?.result
+      ?? `No result for “${q}”. This demo ships ${SAMPLE_QUERIES.length} pre-answered queries `
+        + `and has no retrieval backend, so it cannot search for anything else.`;
+    setResult(res);
+    setHistory(prev => [{ q, result: res }, ...prev.slice(0, 4)]);
   };
 
   return (
@@ -257,7 +238,7 @@ const GraphRAGQuery: React.FC = () => {
           onClick={() => query && handleQuery(query)}
           className="af-btn-primary px-4 text-xs whitespace-nowrap"
         >
-          {loading ? '...' : 'Query'}
+          Query
         </button>
       </div>
 

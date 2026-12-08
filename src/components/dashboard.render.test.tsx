@@ -12,7 +12,10 @@ describe('dashboard telemetry', () => {
     expect(text).toContain('no solver');
     expect(text).toContain('n/a');
   });
-  it('labels telemetry as a fixture', () => {
-    expect(text).toContain('SIMULATED');
+  it('labels unavailable telemetry as unavailable', () => {
+    // The panel no longer fakes telemetry; every empty state carries an
+    // "unavailable" provenance chip instead of a "simulated fixture" label.
+    expect(text).toContain('UNAVAILABLE');
+    expect(text).not.toContain('SIMULATED');
   });
 });

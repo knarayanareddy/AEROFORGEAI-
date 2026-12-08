@@ -9,7 +9,6 @@ import type {
   GeometryParameter,
   ValidationResult,
   AgentStep,
-  DesignLibraryItem,
 } from '../types/aeroforge';
 import { createRng } from '../utils/prng';
 import {
@@ -155,60 +154,60 @@ export const CAD_AGENT_STEPS: AgentStep[] = [
     id: 'step-01',
     phase: 'intent-decomposition',
     label: 'Intent Decomposition',
-    description: 'Parsing natural language → structured design requirements using LLM reasoning chain',
-    status: 'complete',
-    progress: 100,
-    duration: 1.2,
-    output: 'Extracted 7 requirements: Mach=5.5, η_p>0.85, ṁ=12kg/s, Material=Ti-6Al-4V...',
+    description: 'Parse NL intent → checked design point (deterministic local parser; not an LLM)',
+    status: 'pending',
+    progress: 0,
+
+    
   },
   {
     id: 'step-02',
     phase: 'physics-computation',
     label: 'Oblique Shock Computation',
-    description: 'Applying oblique shock relations to compute ramp angles and pressure recovery chain',
-    status: 'complete',
-    progress: 100,
-    duration: 0.8,
+    description: 'Oblique-shock chain for the parsed design point (exact relations, in-browser)',
+    status: 'pending',
+    progress: 0,
+
     output: `θ₁=${DESIGN_POINT.rampAnglesDeg[0]}°, θ₂=${DESIGN_POINT.rampAnglesDeg[1]}° | M_iso=${P.isolatorMach.toFixed(2)} | π_c=${P.totalPressureRecovery.toFixed(3)} (ramps only) · not solved — no CFD has run`,
   },
   {
     id: 'step-03',
     phase: 'geometry-generation',
     label: 'Parametric Geometry Generation',
-    description: 'Generating 3D mixed-compression scramjet inlet geometry in FreeCAD with 47 parametric features',
-    status: 'complete',
-    progress: 100,
-    duration: 4.3,
-    output: '3D model: 47 features, 12 sketch planes, 8 constraints | STEP export ready',
+    description: 'Parametric inlet geometry — not executed; no CAD kernel is attached',
+    status: 'pending',
+    progress: 0,
+
+    output: 'No kernel — geometry generation has not run',
   },
   {
     id: 'step-04',
     phase: 'constraint-validation',
     label: 'Aerospace Constraint Validation',
-    description: 'Running 8 validation checks against AIAA, MIL-SPEC, and AS9100D standards',
-    status: 'complete',
-    progress: 100,
-    duration: 2.1,
+    description: 'Rule engine over derived values (in-browser, deterministic)',
+    status: 'pending',
+    progress: 0,
+
     output: `${SCRAMJET_INLET_VALIDATION.filter(v => v.status === 'pass').length}/${SCRAMJET_INLET_VALIDATION.length} PASS · ${SCRAMJET_INLET_VALIDATION.filter(v => v.status === 'pending').length} pending CFD/measurement`,
   },
   {
     id: 'step-05',
     phase: 'export-preparation',
     label: 'Export Package Preparation',
-    description: 'Generating STEP, IGES, STL, and design report with full parameter traceability',
-    status: 'complete',
-    progress: 100,
-    duration: 1.5,
+    description: 'STEP/IGES/STL + report — not executed; no CAD worker exists',
+    status: 'pending',
+    progress: 0,
+
     output: 'Simulated only — no artifact is produced until the CAD worker exists',
   },
   {
     id: 'step-06',
     phase: 'cfd-handoff',
     label: 'CFD Handoff via CEP',
-    description: 'Packaging geometry + boundary conditions + mesh hints for CFD Agent via CAD Exchange Protocol',
-    status: 'complete',
-    progress: 100,
-    duration: 0.6,
+    description: 'CEP package for CFD Agent — draft only; nothing is handed off',
+    status: 'pending',
+    progress: 0,
+
     output: `CEP draft | M∞=${DESIGN_POINT.mach} · static p=${A.flight.staticPressurePa.toFixed(0)} Pa · T=${A.flight.staticTemperatureK.toFixed(1)} K · T₀=${A.flight.totalTemperatureK.toFixed(0)} K`, 
   },
 ];
@@ -217,42 +216,38 @@ export const CFD_AGENT_STEPS: AgentStep[] = [
   {
     id: 'cfd-01',
     phase: 'mesh-generation',
-    label: 'Mesh Generation (snappyHexMesh)',
-    description: 'Adaptive hex-dominant meshing with boundary layer refinement near cowl lip and ramp surfaces',
-    status: 'complete',
-    progress: 100,
-    duration: 18.4,
-    output: '4.2M cells | y+≈1 near wall | 8 refinement levels | Max aspect ratio: 45',
+    label: 'Mesh Generation',
+    description: 'Admissible inlet mesh (Gmsh→SU2) — WP1 pipeline exists but no validated CFD mesh for this design has been accepted',
+    status: 'pending',
+    progress: 0,
+    output: 'Not run for this design',
   },
   {
     id: 'cfd-02',
     phase: 'solver-setup',
     label: 'Physics & Solver Configuration',
-    description: 'Configuring compressible RANS solver: k-ω SST turbulence, ideal gas EOS, Sutherland viscosity',
-    status: 'complete',
-    progress: 100,
-    duration: 2.2,
-    output: 'Solver: rhoCentralFoam | Turbulence: k-ω SST | dt: 1e-8s | CFL: 0.5',
+    description: 'Compressible RANS (k-ω SST) — configuration is written by the WP1/WP4 path; no local solve is attached to this panel',
+    status: 'pending',
+    progress: 0,
+    output: 'Not configured by this build',
   },
   {
     id: 'cfd-03',
     phase: 'simulation-running',
-    label: 'CFD Simulation (500 iterations)',
-    description: 'Running compressible Navier-Stokes simulation on 4.2M cell mesh with convergence monitoring',
-    status: 'complete',
-    progress: 100,
-    duration: 1840,
-    output: 'Converged at iter 487 | Residuals < 1e-5 | η_p=0.873, MFCR=0.94',
+    label: 'Solver Run',
+    description: 'RC-physics solve — WP1 ran and residuals did NOT reach −8; classification remains uncalibrated; physics NOT_RUN',
+    status: 'pending',
+    progress: 0,
+    output: 'No solve has run in this panel; see docs/external-agent-run-status.md',
   },
   {
     id: 'cfd-04',
     phase: 'post-processing',
-    label: 'Post-Processing & Results Analysis',
-    description: 'Extracting pressure contours, Mach field, shock structure, and performance KPIs',
-    status: 'complete',
-    progress: 100,
-    duration: 8.7,
-    output: 'Shock system validated | Separation bubble at x=0.82m | η_p=0.873 ✓',
+    label: 'Post-Processing & Results',
+    description: 'Contours, shock structure and KPIs — only from an actually executed solver; nothing has been extracted for this design',
+    status: 'pending',
+    progress: 0,
+    output: 'No results',
   },
 ];
 
@@ -298,88 +293,6 @@ export const CONVERGENCE_DATA: ConvergencePoint[] = generateConvergenceData();
 export const PRESSURE_DISTRIBUTION: { x: number; p_p_inf: number; cp: number }[] =
   stagnantWallProfile(P, A.flight.mach);
 
-// ── Design Library ─────────────────────────────────────────────────────────────
-export const DESIGN_LIBRARY: DesignLibraryItem[] = [
-  {
-    id: 'lib-01',
-    name: 'Mixed-Compression Scramjet Inlet',
-    type: 'scramjet-inlet',
-    machRange: '4.5–6.5',
-    status: 'validated',
-    eta_p: P.totalPressureRecovery,
-    tags: ['hypersonic', 'scramjet', 'propulsion'],
-    created: '2026-05-12',
-    version: 'v1.2.0',
-  },
-  {
-    id: 'lib-02',
-    name: 'C-D Nozzle (Bell, Area Ratio 8:1)',
-    type: 'cd-nozzle',
-    machRange: '3.0',
-    status: 'validated',
-    eta_p: 0.968,
-    tags: ['nozzle', 'supersonic', 'propulsion'],
-    created: '2026-05-10',
-    version: 'v2.0.1',
-  },
-  {
-    id: 'lib-03',
-    name: 'NACA 0012 Airfoil Wing Section',
-    type: 'naca-airfoil',
-    machRange: '0.2–0.8',
-    status: 'validated',
-    eta_p: 0.941,
-    tags: ['airfoil', 'subsonic', 'aerodynamic'],
-    created: '2026-05-08',
-    version: 'v1.0.3',
-  },
-  {
-    id: 'lib-04',
-    name: 'Von Kármán Ogive Nosecone',
-    type: 'ogive-nosecone',
-    machRange: '1.5–5.0',
-    status: 'validated',
-    eta_p: 0.922,
-    tags: ['nosecone', 'supersonic', 'drag-min'],
-    created: '2026-05-06',
-    version: 'v1.1.0',
-  },
-  {
-    id: 'lib-05',
-    name: 'Turbofan Nacelle (BPR 12)',
-    type: 'turbofan-nacelle',
-    machRange: '0.78–0.85',
-    status: 'in-review',
-    eta_p: 0.889,
-    tags: ['nacelle', 'turbofan', 'subsonic'],
-    created: '2026-05-14',
-    version: 'v0.9.2',
-  },
-  {
-    id: 'lib-06',
-    name: 'Aerospike Nozzle (Linear, 20-plug)',
-    type: 'aerospike-nozzle',
-    machRange: '1.0–3.5',
-    status: 'in-review',
-    eta_p: 0.912,
-    tags: ['nozzle', 'aerospike', 'altitude-comp'],
-    created: '2026-05-13',
-    version: 'v0.7.1',
-  },
-];
-
-// ── LLM Providers ─────────────────────────────────────────────────────────────
-export const LLM_PROVIDERS = [
-  // NOTE: llama3.2 ships in 1B/3B/11B/90B variants — "llama3.2:70b" does not
-  // exist. Using a model id that can actually be pulled.
-  { id: 'ollama', name: 'Ollama (Local)', model: 'qwen2.5-coder:32b', local: true, status: 'active' },
-  { id: 'llama.cpp', name: 'llama.cpp (Local)', model: 'mixtral-8x7b-Q8', local: true, status: 'ready' },
-  { id: 'openai', name: 'OpenAI (BYOK)', model: 'o3', local: false, status: 'configured' },
-  { id: 'anthropic', name: 'Anthropic (BYOK)', model: 'claude-opus-4', local: false, status: 'configured' },
-  { id: 'google', name: 'Google (BYOK)', model: 'gemini-2-ultra', local: false, status: 'ready' },
-  { id: 'mistral', name: 'Mistral (BYOK)', model: 'mixtral-large', local: false, status: 'ready' },
-];
-
 // ── Pareto Front (optimization demo) ───────────────────────────────────────────
 export interface ParetoPoint {
   cd: number;
@@ -422,11 +335,3 @@ export const PARETO_DATA = generateParetoData();
 
 // ── Derived design analysis (re-exported so panels never recompute it) ────────
 export { DEFAULT_ANALYSIS as SCRAMJET_DESIGN_ANALYSIS };
-
-// ── System Metrics ─────────────────────────────────────────────────────────────
-export const SYSTEM_METRICS = {
-  cadAgent: { status: 'active', uptime: '99.8%', sessionsToday: 47, avgCycleTime: '8.4min' },
-  cfdAgent: { status: 'active', uptime: '99.2%', simulationsToday: 23, avgSolveTime: '31min' },
-  knowledgeGraph: { nodes: 14820, edges: 38410, papers: 2847, standards: 312 },
-  validationEngine: { checksRun: 8241, passRate: '94.2%', avgConfidence: 0.934 },
-};

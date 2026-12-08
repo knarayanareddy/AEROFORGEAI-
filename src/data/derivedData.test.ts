@@ -11,7 +11,6 @@ import {
   SCRAMJET_INLET_PHYSICS,
   SCRAMJET_INLET_REQUIREMENTS,
   SCRAMJET_INLET_VALIDATION,
-  LLM_PROVIDERS,
 } from './aeroforgeSimulationData';
 import { analyseInlet, DESIGN_POINT } from '../lib/inletDesign';
 
@@ -136,13 +135,5 @@ describe('the data is genuinely derived, not copied', () => {
 
   it('the exported analysis is the default design point', () => {
     expect(A.design).toEqual(DESIGN_POINT);
-  });
-});
-
-describe('model identifiers are real', () => {
-  it('no provider references the non-existent llama3.2:70b', () => {
-    for (const p of LLM_PROVIDERS) {
-      expect(p.model).not.toBe('llama3.2:70b');
-    }
   });
 });

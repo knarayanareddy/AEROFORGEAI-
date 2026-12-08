@@ -1,6 +1,6 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState } from 'react';
 import { motion } from 'framer-motion';
-import { TrendingUp, Zap, Play, RotateCcw, Target, GitBranch } from 'lucide-react';
+import { TrendingUp, Zap, Target, GitBranch, AlertTriangle } from 'lucide-react';
 import {
   ScatterChart, Scatter, XAxis, YAxis, CartesianGrid, Tooltip,
   ResponsiveContainer, LineChart, Line, Legend
@@ -63,20 +63,8 @@ const ObjectiveFunctionCard: React.FC<{
 );
 
 const OptimizationPanel: React.FC = () => {
+  // The panel is a labelled demo: nothing here runs an optimizer or a solver.
   const [algorithm, setAlgorithm] = useState<'nsga-ii' | 'pso' | 'cma-es' | 'bayesian'>('nsga-ii');
-  const [running, setRunning] = useState(false);
-  const [generation, setGeneration] = useState(0);
-  const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
-
-  const stopInterval = () => {
-    if (intervalRef.current !== null) {
-      clearInterval(intervalRef.current);
-      intervalRef.current = null;
-    }
-  };
-
-  // Make sure a running interval can never outlive the component.
-  useEffect(() => stopInterval, []);
 
   const algorithms = [
     { id: 'nsga-ii', label: 'NSGA-II', desc: 'Non-dominated sorting genetic algorithm (multi-obj)' },
@@ -84,31 +72,6 @@ const OptimizationPanel: React.FC = () => {
     { id: 'cma-es', label: 'CMA-ES', desc: 'Covariance matrix adaptation evolution strategy' },
     { id: 'bayesian', label: 'Bayesian', desc: 'Gaussian process surrogate model optimization' },
   ];
-
-  const handleRun = () => {
-    if (running) return;
-    setRunning(true);
-    setGeneration(0);
-    let g = 0;
-    stopInterval();
-    intervalRef.current = setInterval(() => {
-      g += 1;
-      setGeneration(g);
-      if (g >= 50) {
-        stopInterval();
-        setRunning(false);
-      }
-    }, 120);
-  };
-
-  const handleReset = () => {
-    stopInterval(); // actually stop the run, not just hide the indicator
-    setRunning(false);
-    setGeneration(0);
-  };
-
-  // Idle: show the full history. Running: grow it with the generation counter.
-  const visibleHistory = generation > 0 ? OPT_HISTORY.slice(0, generation) : OPT_HISTORY;
 
   return (
     <div className="space-y-4">
@@ -125,13 +88,21 @@ const OptimizationPanel: React.FC = () => {
             NSGA-II · Pareto front · CAD↔CFD optimization loop · Phase 3
           </p>
         </div>
-        <div className="flex gap-2">
-          <button onClick={handleReset} className="af-btn-secondary flex items-center gap-2 py-2 px-3 text-xs">
-            <RotateCcw size={12} /> Reset
-          </button>
-          <button onClick={handleRun} disabled={running} className="af-btn-primary flex items-center gap-2">
-            <Play size={14} /> {running ? `Gen ${generation}/50` : 'Run Optimization'}
-          </button>
+        <span className="af-badge-warn">DEMO · NO OPTIMIZER ATTACHED</span>
+      </div>
+
+      {/* Honesty note: everything below is a seeded fixture */}
+      <div
+        className="flex items-start gap-2 p-3 rounded-lg text-xs"
+        role="note"
+        style={{ background: 'rgba(255,170,0,0.06)', border: '1px solid rgba(255,170,0,0.2)', color: '#8ba8cc' }}
+      >
+        <AlertTriangle size={14} style={{ color: '#ffaa00', flexShrink: 0, marginTop: 2 }} />
+        <div>
+          Demo — no optimizer is attached and no solve has run. The objective values, the Pareto
+          front, the convergence curve and the highlighted optima are a precomputed fixture, kept
+          so the layout can be evaluated. “Run” would require an optimization backend wired to the
+          WP1/WP2 solver path; none exists here (see docs/external-agent-run-status.md).
         </div>
       </div>
 
@@ -172,7 +143,7 @@ const OptimizationPanel: React.FC = () => {
           <div className="flex items-center gap-2 mb-4">
             <GitBranch size={14} style={{ color: '#00d4ff' }} />
             <span className="text-sm font-semibold" style={{ color: '#e8f4ff' }}>Pareto Front (C_D vs η_p)</span>
-            <span className="af-badge-info ml-auto">50 generations</span>
+            <span className="af-badge-info ml-auto">fixture · 50 generations</span>
           </div>
           <ResponsiveContainer width="100%" height={250}>
             <ScatterChart>
@@ -206,10 +177,10 @@ const OptimizationPanel: React.FC = () => {
           <div className="flex items-center gap-2 mb-4">
             <TrendingUp size={14} style={{ color: '#9f5ffb' }} />
             <span className="text-sm font-semibold" style={{ color: '#e8f4ff' }}>Optimization Convergence</span>
-            {running && <div className="af-dot-live ml-auto" />}
+            <span className="text-xs ml-auto" style={{ color: '#7688a6' }}>fixture</span>
           </div>
           <ResponsiveContainer width="100%" height={250}>
-            <LineChart data={visibleHistory}>
+            <LineChart data={OPT_HISTORY}>
               <CartesianGrid strokeDasharray="3 3" stroke="rgba(0,212,255,0.05)" />
               <XAxis dataKey="generation" stroke="#7688a6" tick={{ fontSize: 10 }}
                 label={{ value: 'Generation', position: 'insideBottomRight', fill: '#7688a6', fontSize: 10 }} />

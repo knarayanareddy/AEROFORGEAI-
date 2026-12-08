@@ -1,7 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
   CONVERGENCE_DATA,
-  DESIGN_LIBRARY,
   SCRAMJET_INLET_VALIDATION,
   generateConvergenceData,
 } from './aeroforgeSimulationData';
@@ -49,13 +48,4 @@ describe('demo data integrity', () => {
     }
   });
 
-  it('design library has unique ids and known wireframes', () => {
-    const ids = DESIGN_LIBRARY.map(d => d.id);
-    expect(new Set(ids).size).toBe(ids.length);
-    for (const d of DESIGN_LIBRARY) {
-      expect(['validated', 'in-review']).toContain(d.status);
-      expect(d.eta_p).toBeGreaterThan(0);
-      expect(d.eta_p).toBeLessThanOrEqual(1);
-    }
-  });
 });
