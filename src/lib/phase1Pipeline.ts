@@ -108,7 +108,19 @@ export function* runPhase1Pipeline(
   const ny = request.ny ?? DEFAULT_NY;
   const materialId = request.materialId ?? 'c-c';
 
-  yield { type: 'started', data: { ...request, nx, ny } };
+  // Keep the event payload structured-clone-safe for the Web Worker transport.
+  // `request` may contain an `onSolveProgress` callback, which cannot cross
+  // postMessage and must never leak into the public event stream.
+  const requestMetadata = {
+    mach: request.mach,
+    altitudeM: request.altitudeM,
+    wedgeAngleDeg: request.wedgeAngleDeg,
+    nx,
+    ny,
+    materialId,
+    ...(request.progressEvery === undefined ? {} : { progressEvery: request.progressEvery }),
+  };
+  yield { type: 'started', data: requestMetadata };
 
   // ── 1. Flight condition ───────────────────────────────────────────────────
   yield { type: 'stage', stage: 'flight', message: 'Deriving flight condition from ISA' };

@@ -25,6 +25,14 @@ const coarse = { mach: 5.5, altitudeM: 27_000, wedgeAngleDeg: 10, nx: 120, ny: 7
 describe('pipeline emits a coherent event stream', () => {
   const { events } = drain(coarse);
 
+  it('keeps the started event safe to send through a Web Worker', () => {
+    const gen = runPhase1Pipeline({ ...coarse, onSolveProgress: () => undefined });
+    const first = gen.next().value as PipelineEvent;
+    expect(first.type).toBe('started');
+    expect(() => structuredClone(first)).not.toThrow();
+    expect(first.data).not.toHaveProperty('onSolveProgress');
+  });
+
   it('starts, stages, and completes in order', () => {
     expect(events[0].type).toBe('started');
     expect(events[events.length - 1].type).toBe('complete');
