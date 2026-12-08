@@ -56,6 +56,9 @@ su2-check.json
 
 # SU2 output artefacts from the real wedge validation case
 /build/su2-wedge/
+/build/su2-wedge-plan-run/
+/build/remaining-plan/
+/build/integration-wedge-live-check/
 
 # SU2 output artefacts, if a run is ever executed from the repository root
 /history.csv
