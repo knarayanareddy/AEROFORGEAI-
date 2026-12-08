@@ -20,6 +20,7 @@ import { DEFAULT_INLET } from '../../lib/inlet';
 import { writeSu2Mesh } from '../../lib/su2Mesh';
 import { writeSu2Case, su2StatusNote } from '../../lib/su2Case';
 import { atmosphereAt } from '../../lib/atmosphere';
+import { EngineJobPanel } from './EngineJobPanel';
 
 const STAGE_LABELS: Record<string, string> = {
   flight: 'Flight condition',
@@ -435,6 +436,8 @@ export const WedgeVerificationPanel: React.FC = () => {
           registry in CI; no inlet physics verdict is attached to these downloads.
         </p>
       </div>
+
+      <EngineJobPanel />
     </div>
   );
 };

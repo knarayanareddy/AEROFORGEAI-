@@ -25,7 +25,7 @@ from typing import Literal
 from uuid import uuid4
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -58,6 +58,9 @@ class JobStore:
                     FOREIGN KEY(job_id) REFERENCES jobs(id)
                 );
                 CREATE INDEX IF NOT EXISTS events_by_job ON events(job_id, id);
+                CREATE TABLE IF NOT EXISTS idempotency (
+                    key TEXT PRIMARY KEY, job_id TEXT NOT NULL, response_json TEXT NOT NULL
+                );
             """)
         if self.database.exists():
             os.chmod(self.database, 0o600)
@@ -123,6 +126,29 @@ class JobStore:
         with self.connect() as db:
             rows = db.execute("SELECT id,event,payload,created FROM events WHERE job_id=? AND id>? ORDER BY id LIMIT 200", (job_id, after)).fetchall()
             return [{"id": row["id"], "event": row["event"], "data": json.loads(row["payload"]), "created": row["created"]} for row in rows]
+
+    def idempotency_get(self, key: str) -> dict[str, object] | None:
+        with self.connect() as db:
+            row = db.execute("SELECT job_id,response_json FROM idempotency WHERE key=?", (key,)).fetchone()
+            if row is None or not row["job_id"]:
+                return None
+            return json.loads(row["response_json"])
+
+    def idempotency_reserve(self, key: str) -> bool:
+        with self.lock, self.connect() as db:
+            try:
+                db.execute("INSERT INTO idempotency(key,job_id,response_json) VALUES(?,?,?)", (key, "", ""))
+                return True
+            except sqlite3.IntegrityError:
+                return False
+
+    def idempotency_commit(self, key: str, job_id: str, response: dict[str, object]) -> None:
+        with self.lock, self.connect() as db:
+            db.execute("UPDATE idempotency SET job_id=?,response_json=? WHERE key=?", (job_id, json.dumps(response), key))
+
+    def idempotency_release(self, key: str) -> None:
+        with self.lock, self.connect() as db:
+            db.execute("DELETE FROM idempotency WHERE key=? AND job_id=''", (key,))
 
 
 def create_app(*, data_dir: Path | None = None, token: str | None = None, runner_enabled: bool | None = None, root: Path = ROOT) -> FastAPI:
@@ -221,16 +247,33 @@ def create_app(*, data_dir: Path | None = None, token: str | None = None, runner
     def health() -> dict[str, str]:
         return {"status": "ok", "mode": "local-only-harness"}
 
-    @app.post("/v1/jobs", status_code=202, dependencies=[Depends(authenticate)])
-    def submit_job(body: WedgeJob) -> dict[str, object]:
+    @app.post("/v1/jobs", status_code=202, dependencies=[Depends(authenticate)], response_model=None)
+    async def submit_job(
+        request: Request,
+        body: WedgeJob,
+        idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+    ) -> dict[str, object] | JSONResponse:
         if not enabled:
             raise HTTPException(status_code=503, detail="solver runner is disabled; set AEROFORGE_ENABLE_RUNNER=true explicitly")
+        if not idempotency_key or len(idempotency_key) != 64 or any(c not in "0123456789abcdef" for c in idempotency_key):
+            raise HTTPException(status_code=400, detail="Idempotency-Key must be a lowercase SHA-256 hex digest of the request body")
+        raw = await request.body()
+        if not hmac.compare_digest(hashlib.sha256(raw).hexdigest(), idempotency_key):
+            raise HTTPException(status_code=409, detail="Idempotency-Key does not match this request body")
+        prior = store.idempotency_get(idempotency_key)
+        if prior is not None:
+            return JSONResponse(content=prior, status_code=200, headers={"Idempotency-Replayed": "true"})
+        if not store.idempotency_reserve(idempotency_key):
+            raise HTTPException(status_code=409, detail="Idempotency-Key is already in use for an unfinished submission")
         job_id = uuid4().hex
         workdir = base / "runs" / job_id
         if not store.create(job_id, body, workdir):
+            store.idempotency_release(idempotency_key)
             raise HTTPException(status_code=429, detail="single-runner capacity is full")
+        response = {"id": job_id, "status": "queued", "events_url": f"/v1/jobs/{job_id}/events"}
+        store.idempotency_commit(idempotency_key, job_id, response)
         executor.submit(run_job, job_id, body, workdir)
-        return {"id": job_id, "status": "queued", "events_url": f"/v1/jobs/{job_id}/events"}
+        return response
 
     @app.get("/v1/jobs/{job_id}", dependencies=[Depends(authenticate)])
     def get_job(job_id: str) -> dict[str, object]:
@@ -260,11 +303,19 @@ def create_app(*, data_dir: Path | None = None, token: str | None = None, runner
         return {"id": job_id, "status": "cancelling" if process else "cancelled"}
 
     @app.get("/v1/jobs/{job_id}/events", dependencies=[Depends(authenticate)])
-    async def job_events(job_id: str, request: Request, last_event_id: int = 0) -> StreamingResponse:
+    async def job_events(
+        job_id: str,
+        request: Request,
+        last_event_id: int = 0,
+        last_event_id_header: str | None = Header(default=None, alias="Last-Event-ID"),
+    ) -> StreamingResponse:
         if store.get(job_id) is None:
             raise HTTPException(status_code=404, detail="job not found")
+        cursor = max(0, last_event_id)
+        if last_event_id_header and last_event_id_header.isdigit():
+            cursor = max(cursor, int(last_event_id_header))
         async def stream():
-            cursor = max(0, last_event_id)
+            nonlocal cursor
             while not await request.is_disconnected():
                 records = store.events(job_id, cursor)
                 for record in records:
