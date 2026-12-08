@@ -12,8 +12,10 @@
 #
 # UNTESTED. No cluster was available when this was written. See README.md.
 #
-# The mesh is 7,381 points and 7,200 quads. At CFL 6 with AUSMPLUSUP that is a
-# small Euler problem: 30 minutes on 4 cores is a deliberately generous ceiling,
+# The mesh is 7,381 points and 7,200 quads. The accepted inlet baseline runs
+# first-order AUSM+-up at CFL 2 (docs/phase-5-inlet-run.md; the CFL in CASE_DIR's
+# inlet.cfg governs -- this script does not set it). At that CFL this is a small
+# Euler problem: 30 minutes on 4 cores is a deliberately generous ceiling,
 # not an estimate from a measurement, because no measurement exists.
 #
 # Environment expected in the job:

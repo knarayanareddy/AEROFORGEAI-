@@ -1,7 +1,9 @@
 """Extract limited, machine-checkable facts from SU2 history and restart fields.
 
 The pointwise Euler metrics are useful diagnostics, not shock validation. No
-shock angle or pressure jump is derived for an unstructured mesh here.
+shock angle or pressure jump is derived for an unstructured mesh here; that
+diagnostic (and the coordinate-based topology gate) lives in
+`pipeline_diagnostics`, which the wedge pipeline invokes separately.
 """
 from __future__ import annotations
 
@@ -83,6 +85,7 @@ def summarize_restart(path: Path, *, gamma: float = 1.4) -> dict[str, object]:
             field_names[field] = key
         minmax = {key: [math.inf, -math.inf] for key in ("density_kg_m3", "pressure_pa", "velocity_m_s", "mach")}
         totals = {key: 0.0 for key in minmax}
+        seen_point_ids: set[float] = set()
         count = 0
         for row_number, row in enumerate(reader, start=2):
             values: dict[str, float] = {}
@@ -96,8 +99,14 @@ def summarize_restart(path: Path, *, gamma: float = 1.4) -> dict[str, object]:
                     raise ValueError(f"restart row {row_number} field {field} is non-finite")
                 values[field] = value
             point_id = values["pointid"]
-            if point_id != count:
-                raise ValueError(f"restart row {row_number} PointID {point_id} is not sequential; expected {count}")
+            # Row order is not trusted here: the statistics are order-independent.
+            # Whether these points actually belong to the solve mesh is verified
+            # separately against mesh coordinates (pipeline_diagnostics).
+            if point_id != int(point_id):
+                raise ValueError(f"restart row {row_number} PointID {point_id:g} is not an integer")
+            if point_id in seen_point_ids:
+                raise ValueError(f"restart row {row_number} PointID {point_id:g} is duplicated")
+            seen_point_ids.add(point_id)
             rho = values["rho"]
             if rho <= 0:
                 raise ValueError(f"restart row {row_number} has non-positive density")
@@ -116,7 +125,7 @@ def summarize_restart(path: Path, *, gamma: float = 1.4) -> dict[str, object]:
                 totals[name] += value
             count += 1
     if count < 3:
-        raise ValueError("restart needs at least three sequential points")
+        raise ValueError("restart needs at least three points")
     return {
         "schema": "aeroforge.su2-field-summary.v1",
         "source": path.name,
@@ -128,7 +137,7 @@ def summarize_restart(path: Path, *, gamma: float = 1.4) -> dict[str, object]:
             for name, bounds in minmax.items()
         },
         "physics_verification": {"status": "NOT_RUN", "passed": False},
-        "limitations": ["derived pressure/Mach assume gamma-law ideal-gas Euler conservative fields", "pointwise extrema are not wall KPIs or an oblique-shock extraction", "unstructured topology/physics validation is not implemented"],
+        "limitations": ["derived pressure/Mach assume gamma-law ideal-gas Euler conservative fields", "pointwise extrema are not wall KPIs or an oblique-shock extraction", "mesh topology is verified separately against mesh coordinates by pipeline diagnostics, not in this summary"],
     }
 
 

@@ -9,6 +9,13 @@ import zipfile
 
 EXCLUDED_PARTS = {".git", "__pycache__"}
 
+# Server transport logs live in the run directory but are not sealed evidence:
+# the raw log is still being appended by the server while the pipeline builds
+# the bundle (hashing it would record a hash of a moving target), and the
+# trimmed log is derived from it only after the pipeline process exits.
+# Both stay downloadable via the API allowlist, outside this manifest.
+SERVER_TRANSPORT_LOGS = {"api-runner-raw.log", "api-runner.log"}
+
 
 def sha256(path: Path) -> str:
     digest = hashlib.sha256()
@@ -24,7 +31,7 @@ def build_manifest(workdir: Path, *, case: dict[str, object], geometry: dict[str
     for path in sorted(root.rglob("*")):
         if not path.is_file() or any(part in EXCLUDED_PARTS for part in path.parts):
             continue
-        if path.name == "manifest.json" or path.name == "bundle.zip":
+        if path.name == "manifest.json" or path.name == "bundle.zip" or path.name in SERVER_TRANSPORT_LOGS:
             continue
         resolved = path.resolve(strict=True)
         if root not in resolved.parents:
@@ -64,6 +71,7 @@ def build_manifest(workdir: Path, *, case: dict[str, object], geometry: dict[str
         "limitations": [
             "A successful process exit is not evidence of convergence or physical validation.",
             "Legal classification and export eligibility are outside this technical bundle.",
+            "API server transport logs (api-runner-raw.log, api-runner.log) are produced outside the sealed bundle and excluded from this manifest; treat them as operator logs, not hashed evidence.",
         ],
     }
 

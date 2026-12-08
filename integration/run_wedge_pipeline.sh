@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Local, explicit CadQuery -> Gmsh -> SU2 8.6.0 wedge integration.
-# This does not claim physics validation: the structured-grid shock extractor
-# cannot grade the unstructured mesh produced by this pipeline.
+# This does not claim physics validation: restart/mesh topology is verified
+# against actual coordinates (hard gate), and the unstructured extractor runs
+# as an uncalibrated diagnostic whose physics status stays NOT_RUN until a
+# real wedge result calibrates it (WP1, blocked on the WP0 runner).
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PYTHON="${PYTHON:-python3}"
@@ -41,11 +43,25 @@ python3 "$ROOT/scripts/build-su2-wedge.py" --outdir "$WORKDIR" --mach "$MACH" --
 cp "$WORKDIR/mesh/wedge.su2" "$WORKDIR/wedge.su2"
 
 start=$(date +%s)
-timeout "${AEROFORGE_SU2_TIMEOUT:-1800}" "$SU2_BIN" "$WORKDIR/wedge.cfg" > "$WORKDIR/su2.stdout.log" 2>&1 || {
-  rc=$?
-  echo "SU2_CFD exited $rc; preserving logs and generated inputs at $WORKDIR" >&2
-  exit 3
+rc=0
+timeout "${AEROFORGE_SU2_TIMEOUT:-1800}" "$SU2_BIN" "$WORKDIR/wedge.cfg" > "$WORKDIR/su2.stdout.log" 2>&1 || rc=$?
+elapsed=$(( $(date +%s) - start ))
+# Record the solver's actual exit status before any fail-closed exit, so a
+# failed run still leaves an honest solver.json beside its preserved logs.
+cat > "$WORKDIR/solver.json" <<JSON
+{
+  "name": "SU2_CFD",
+  "version_banner": $(printf '%s' "$banner" | python3 -c 'import json,sys; print(json.dumps(sys.stdin.read()))'),
+  "expected_release": "8.6.0",
+  "exit_code": $rc,
+  "elapsed_seconds": $elapsed,
+  "physics_verification": "NOT_RUN_FOR_UNSTRUCTURED_GRID"
 }
+JSON
+if [[ $rc -ne 0 ]]; then
+  echo "SU2_CFD exited $rc; preserving logs and generated inputs at $WORKDIR (no bundle produced)" >&2
+  exit 3
+fi
 [[ -s "$WORKDIR/history.csv" ]] || { echo "SU2 exited 0 but history.csv is missing/empty." >&2; exit 3; }
 [[ -s "$WORKDIR/restart.csv" ]] || { echo "SU2 exited 0 but restart.csv is missing/empty." >&2; exit 3; }
 
@@ -60,29 +76,32 @@ cat > "$WORKDIR/case.json" <<JSON
   "boundary_markers": ["inlet", "outlet", "farfield", "wall"]
 }
 JSON
-cat > "$WORKDIR/solver.json" <<JSON
-{
-  "name": "SU2_CFD",
-  "version_banner": $(printf '%s' "$banner" | python3 -c 'import json,sys; print(json.dumps(sys.stdin.read()))'),
-  "expected_release": "8.6.0",
-  "exit_code": 0,
-  "elapsed_seconds": $(( $(date +%s) - start )),
-  "physics_verification": "NOT_RUN_FOR_UNSTRUCTURED_GRID"
-}
-JSON
 "$PYTHON" -m aeroforge_integration.postprocess "$WORKDIR/history.csv" --restart "$WORKDIR/restart.csv" --out "$WORKDIR/solver-summary.json"
+# Hard topology gate: restart rows must match this mesh by PointID and actual
+# coordinates (never row order). On mismatch the diagnostics step writes
+# topology-summary.json and exits 3; no bundle is produced for a restart that
+# does not belong to this mesh.
+"$PYTHON" -m aeroforge_integration.pipeline_diagnostics "$WORKDIR/wedge.su2" "$WORKDIR/restart.csv" --outdir "$WORKDIR" > "$WORKDIR/diagnostics.stdout.log" || {
+  echo "Restart/mesh topology verification failed; no bundle produced. See topology-summary.json in $WORKDIR." >&2
+  exit 3
+}
 "$PYTHON" - <<PY
 import json
 from pathlib import Path
 p = Path("$WORKDIR/solver.json")
 data = json.loads(p.read_text())
 data["residual_summary"] = json.loads(Path("$WORKDIR/solver-summary.json").read_text())
+data["unstructured_summary"] = json.loads(Path("$WORKDIR/unstructured-summary.json").read_text())
+data["physics_verification"] = json.loads(Path("$WORKDIR/verification.json").read_text())["status"]
 p.write_text(json.dumps(data, indent=2) + "\\n")
 PY
 # Preserve the original generated design/mesh reports, the SU2 run products,
-# and a hash manifest. The artifact bundle is explicitly NOT a validation pass.
+# the topology/diagnostic summaries, and a hash manifest. The verification
+# record attached here is the extractor's own NOT_RUN status (uncalibrated);
+# the artifact bundle is explicitly NOT a validation pass.
 "$PYTHON" -m aeroforge_integration.artifacts \
   --workdir "$WORKDIR" --geometry "$WORKDIR/cad/faces.json" \
   --mesh-gate "$WORKDIR/mesh/mesh-gate.json" --solver "$WORKDIR/solver.json" \
-  --case "$WORKDIR/case.json" --out "$WORKDIR/aeroforge-run.zip"
-echo "External solver process completed. No physics validation verdict was produced; see solver.json and manifest.json."
+  --case "$WORKDIR/case.json" --verification "$WORKDIR/verification.json" \
+  --out "$WORKDIR/aeroforge-run.zip"
+echo "External solver process completed. Restart/mesh topology verified against coordinates; physics verification remains NOT_RUN (see verification.json). No physics validation verdict was produced; see solver.json and manifest.json."

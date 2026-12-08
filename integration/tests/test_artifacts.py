@@ -29,6 +29,24 @@ class ArtifactTests(unittest.TestCase):
                 self.assertEqual(record["sha256"], manifest["artifacts"][0]["sha256"])
                 self.assertEqual(archive.read("run.log"), b"solver exited normally\n")
 
+    def test_live_server_transport_logs_are_excluded_from_manifest(self):
+        # The raw log is appended by the server while the bundle is built, so
+        # hashing it would seal a hash of a moving target. Both server logs
+        # must stay out of the manifest (and the zip) entirely.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "run"
+            root.mkdir()
+            (root / "run.log").write_text("solver exited normally\n")
+            (root / "api-runner-raw.log").write_text("live stream\n")
+            (root / "api-runner.log").write_text("trimmed copy\n")
+            manifest = build_manifest(root, case={}, geometry={}, mesh_gate={}, solver={})
+            paths = {record["path"] for record in manifest["artifacts"]}
+            self.assertEqual(paths, {"run.log"})
+            bundle = root / "run.zip"
+            write_bundle(root, manifest, bundle)
+            with zipfile.ZipFile(bundle) as archive:
+                self.assertEqual(set(archive.namelist()), {"manifest.json", "run.log"})
+
     def test_bundle_rejects_artifact_tampering_after_manifest(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / "run"

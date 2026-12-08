@@ -46,15 +46,34 @@ class PostprocessTests(unittest.TestCase):
             self.assertFalse(result["physics_verification"]["passed"])
             self.assertEqual(result["field_location"], "restart points (nodal values)")
 
-    def test_rejects_bad_point_order_and_nonphysical_pressure(self):
+    def test_rejects_duplicate_point_ids_and_nonphysical_pressure(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "restart.csv"
             path.write_text("PointID,x,y,Density,Momentum_x,Momentum_y,Energy\n0,0,0,1,0,0,0\n1,1,0,1,0,0,0\n2,2,0,1,0,0,0\n")
             with self.assertRaisesRegex(ValueError, "non-positive or non-finite ideal-gas pressure"):
                 summarize_restart(path)
             path.write_text("PointID,x,y,Density,Momentum_x,Momentum_y,Energy\n1,0,0,1,0,0,300000\n1,1,0,1,0,0,300000\n2,2,0,1,0,0,300000\n")
-            with self.assertRaisesRegex(ValueError, "not sequential"):
+            with self.assertRaisesRegex(ValueError, "duplicated"):
                 summarize_restart(path)
+            path.write_text("PointID,x,y,Density,Momentum_x,Momentum_y,Energy\n1.5,0,0,1,0,0,300000\n2,1,0,1,0,0,300000\n3,2,0,1,0,0,300000\n")
+            with self.assertRaisesRegex(ValueError, "not an integer"):
+                summarize_restart(path)
+
+    def test_row_order_does_not_change_field_statistics(self):
+        # Shuffled rows must summarize identically: ordering is verified
+        # against mesh coordinates by pipeline diagnostics, not assumed here.
+        velocity = (1.4 * 100_000.0) ** 0.5 * 2.0
+        energy = 100_000.0 / 0.4 + 0.5 * velocity**2
+        rows = [f"{i},{i / 2},0,1,{velocity},0,{energy}" for i in range(3)]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "restart.csv"
+            header = "PointID,x,y,Density,Momentum_x,Momentum_y,Energy\n"
+            path.write_text(header + "\n".join(rows) + "\n")
+            forward = summarize_restart(path)
+            path.write_text(header + "\n".join(reversed(rows)) + "\n")
+            shuffled = summarize_restart(path)
+            self.assertEqual(forward["points"], shuffled["points"])
+            self.assertEqual(forward["statistics"], shuffled["statistics"])
 
 
 if __name__ == "__main__":
