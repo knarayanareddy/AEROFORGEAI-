@@ -37,11 +37,17 @@ describe('case file content', () => {
     expect(Number(o.FREESTREAM_TEMPERATURE)).toBeCloseTo(atm.temperatureK, 6);
   });
 
-  it('maps the open top to the far-field marker, not the wall', () => {
-    // This mirrors the finding in Phase 2: imposing a solid surface above the
-    // ramp shocks stalls the solve.
+  it('defines the farfield and supersonic inlet/outlet boundary markers', () => {
+    // The open top is where ramp shocks leave the domain; the streamwise faces
+    // use the incoming design state and a supersonic outflow condition.
     expect(o.MARKER_FAR).toBe('( far_top )');
     expect(o.MARKER_EULER).toBe('( wall )');
+    const inlet = o.MARKER_SUPERSONIC_INLET.slice(1, -1).split(',').map((v) => v.trim());
+    expect(inlet[0]).toBe('inlet');
+    expect(Number(inlet[1])).toBeCloseTo(atm.temperatureK, 6);
+    expect(Number(inlet[2])).toBeCloseTo(atm.pressurePa, 6);
+    expect(Number(inlet[3])).toBeCloseTo(DEFAULT_INLET.mach * atm.speedOfSound, 6);
+    expect(o.MARKER_SUPERSONIC_OUTLET).toBe('( outlet )');
   });
 
   it('uses the supersonic flux scheme from the shipped blunt-body case', () => {
@@ -55,10 +61,9 @@ describe('case file content', () => {
   });
 });
 
-describe('the file never claims to have been run', () => {
-  it('says so in the header', () => {
-    expect(cfg).toMatch(/has NOT been run/i);
-    expect(cfg).toMatch(/SU2 is not installed/i);
+describe('the file does not claim an inlet physics result', () => {
+  it('states that case generation is not a physics verdict', () => {
+    expect(cfg).toMatch(/not a solver or inlet-physics verdict/i);
   });
 
   it('does not contain success language', () => {
@@ -66,7 +71,8 @@ describe('the file never claims to have been run', () => {
     expect(cfg).not.toMatch(suspicious);
   });
 
-  it('exposes the same caveat programmatically for the UI', () => {
-    expect(su2StatusNote()).toMatch(/NOT been executed/);
+  it('exposes the inlet physics caveat programmatically for the UI', () => {
+    expect(su2StatusNote()).toMatch(/exploratory ramp-shock metrics missed 2%/i);
+    expect(su2StatusNote()).toMatch(/higher-order attempts did not converge/i);
   });
 });

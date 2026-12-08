@@ -12,10 +12,8 @@ describe('Phase 1 panel', () => {
   it('offers no result before a run', () => {
     expect(text).not.toContain('Exit criterion met');
   });
-  it('labels the SU2 sidecar inputs as not run', () => {
-    // The strongest guard against this feature misleading anyone is that the
-    // "not run" badge is present in the markup before any interaction.
-    expect(text).toContain('NOT RUN');
-    expect(text).toMatch(/has NOT been executed/);
+  it('labels the SU2 sidecar as not physics-validated', () => {
+    expect(text).toContain('NOT VALIDATED');
+    expect(text).toMatch(/exploratory ramp-shock metrics missed 2%/);
   });
 });

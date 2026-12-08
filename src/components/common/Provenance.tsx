@@ -22,6 +22,7 @@ export const ProvenanceChip: React.FC<{
     <span
       className={className}
       title={detail ?? m.title}
+      aria-label={`${m.label}: ${detail ?? m.title}`}
       style={{
         display: 'inline-flex',
         alignItems: 'center',

@@ -10,7 +10,50 @@ decisions a person would otherwise have to rediscover, not a working adapter.
 | File | Purpose |
 |---|---|
 | `su2-inlet.sbatch` | Batch script that runs the Phase 3 case on one node |
-| `submit.sh` | Wrapper that validates inputs, submits, and polls to completion |
+| `site-env.example.sh` | Template for site-specific module and executable paths |
+| `load-shell.sh` | Sourceable Bash setup and Slurm/SU2 preflight function |
+| `preflight.sh` | Checks Slurm clients, SU2, and the case/schema without submitting |
+| `submit.sh` | Loads the site environment, validates inputs, submits, and polls |
+
+## Prepare a cluster login shell
+
+This repository can prepare the environment, but it cannot create a Slurm
+controller or attach this sandbox to a cluster. Do these site-specific steps on
+a cluster login node:
+
+```bash
+mkdir -p "$HOME/.config/aeroforge"
+cp deploy/slurm/site-env.example.sh "$HOME/.config/aeroforge/slurm-env.sh"
+# Edit that private copy: load the site's SU2 module if needed and set the
+# absolute SU2_CFD path. Do not commit local paths or credentials.
+source deploy/slurm/load-shell.sh "$HOME/.config/aeroforge/slurm-env.sh"
+aeroforge_slurm_preflight
+```
+
+Generate the Phase 3 inlet case on storage mounted on both the login and compute
+nodes, then perform the non-submitting preflight:
+
+```bash
+mkdir -p build/su2-run
+(cd build/su2-run && npx tsx ../../scripts/build-su2-case.ts)
+./deploy/slurm/preflight.sh \
+  --env-file "$HOME/.config/aeroforge/slurm-env.sh" \
+  --case-dir build/su2-run
+```
+
+Only after the site confirms partition, memory, wall time, and shared-workdir
+assumptions should the real submission be made:
+
+```bash
+./deploy/slurm/submit.sh \
+  --env-file "$HOME/.config/aeroforge/slurm-env.sh" \
+  --partition <site-partition> --case-dir build/su2-run
+```
+
+`preflight.sh` never submits. `submit.sh` requires `sbatch`, `squeue`, and
+`sacct`, passes exported SU2/module environment to the job, and uses the
+absolute repository path to the batch script. A real cluster run is still
+required to validate the site integration; no local mock is treated as a job.
 
 ## What is deliberately missing
 

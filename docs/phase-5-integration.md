@@ -1,19 +1,31 @@
 # Phase 5 — Integration: making SU2 and Slurm real
 
-**Status: infrastructure scaffolded, nothing integrated. No SU2 run has been
-performed and no Slurm job has been submitted.**
+**Status (2026-12-08): the real SU2 v8.6.0 wedge benchmark passed convergence,
+restart-topology, shock-angle and pressure-ratio checks. The default Phase 2 inlet
+has a first-order residual/topology pass, and a 180×90 first-order refinement
+reached the residual target after ASCII-restart continuation. Both inlet grids
+miss the 2% shock targets; higher-order runs under the intended far-field
+boundary still miss the residual gate. An all-supersonic-top sensitivity run
+reached the residual target but had backflow and is not physically acceptable.
+No Slurm job has been submitted. A separate isolator SST RANS scaffold has only
+passed a two-time-step local smoke run; it has no validated shock-train result.**
+
+See [`phase-5-real-wedge-run.md`](./phase-5-real-wedge-run.md) for the wedge and
+[`phase-5-inlet-run.md`](./phase-5-inlet-run.md) for the inlet run evidence and
+remaining numerical work. The historic scaffold notes below are not status
+claims about either run.
 
 This document exists because two roadmap rows are unbacked:
 
 | Gap | Why it is open |
 |---|---|
-| No SU2 solution | No SU2 binary is obtainable in the build environment |
+| No Phase 2 inlet physics validation | First-order output misses the 2% ramp-shock targets; second-order runs have not converged |
 | Slurm has no cluster | There is no controller to submit to |
 
-Everything in this document is a task list for a person with access to a machine
-that can run SU2. The parsers, the run harness, the grading script and the Slurm
-scripts are written. What is missing is the execution, and the execution is not
-something that can be faked.
+The wedge execution is reproducible through `scripts/su2-wedge-run.sh`; the
+first-order Phase 2 inlet execution is reproducible through `scripts/su2-run.sh`.
+The inlet's actual restart topology is verified, but its ramp-shock accuracy is
+not. Cluster execution remains open.
 
 ---
 
@@ -23,16 +35,18 @@ something that can be faked.
 |---|---|---|
 | `src/lib/su2Results.ts` | **written, tested** | Parses `history.csv` and `restart.csv`; every format rule cites a v8.6.0 source line |
 | `scripts/harness.test.sh` | **11 checks, verified to fail pre-fix** | Regression suite for the four review defects (§1a) |
-| `src/lib/su2Results.test.ts` | **27 passing, 1 skipped** | Synthetic fixtures only; the skipped test is the real-run test |
+| `src/lib/su2Results.test.ts` | **30 pass, 4 skip by default; 34 pass with wedge + coarse, uniform-j and refined inlet run dirs** | Synthetic regressions plus opt-in parsing of actual solver runs and ramp extraction |
 | `fixtures/su2/*.synthetic.csv` | **synthetic** | Hand-written to the documented format, loudly labelled |
-| `scripts/su2-run.sh` | **written, never run** | Finds SU2, checks the version, generates the case, runs it, asserts the artefacts exist |
-| `scripts/check-su2-results.ts` | **written, run on fixtures only** | Parses the output, checks internal consistency, prints the exact answer key |
+| `scripts/su2-run.sh` | **first-order run + topology passed; physics ungraded** | Runs the inlet, requires residual target and verifies restart topology |
+| `scripts/build-su2-wedge.py` | **real case generated** | Writes a row-major structured M=5.5, 10° Euler wedge case |
+| `scripts/su2-wedge-run.sh` | **real run passed** | Generates, runs and grades the structured wedge case |
+| `scripts/check-su2-results.ts` | **real wedge output passed** | Parses actual history/restart, verifies mesh topology/order, extracts shock metrics and gates at 2% |
 | `deploy/slurm/su2-inlet.sbatch` | **written, never submitted** | One-node batch job |
 | `deploy/slurm/submit.sh` | **written, never submitted** | Validates inputs, submits, polls to a terminal state |
 
-The parsers are the part most likely to be correct, because their rules were read
-out of the SU2 source rather than inferred. The harnesses are the part most likely
-to be wrong, because shell, paths and cluster conventions differ everywhere.
+The wedge physics gate and the inlet's first-order convergence/topology checks
+have both been exercised against actual SU2 output. Inlet shock accuracy and
+Slurm execution remain unverified.
 
 ---
 
@@ -142,147 +156,75 @@ why the CI job validates the *schema* against the source rather than building.
 
 ---
 
-## 3. The first real run
+## 3. The real wedge run
 
-This is the whole task. Everything else is a consequence of it.
+The wedge benchmark has been generated, run in the external SU2 v8.6.0 solver,
+and graded from the actual `history.csv` and `restart.csv`. The reproducible
+entry point is:
 
 ```bash
-# 1. Prerequisites only — this runs today and exits 2
-./scripts/su2-run.sh --check
-
-# 2. The run
-./scripts/su2-run.sh --su2-bin /path/to/SU2_CFD --workdir build/su2-run
+./scripts/su2-wedge-run.sh --su2-bin /path/to/SU2_CFD
 ```
 
-`su2-run.sh` will:
+It creates an M=5.5, θ=10° case with `scripts/build-su2-wedge.py`, runs
+`SU2_CFD`, requires non-empty solver artifacts, and invokes the checker. Detailed
+build provenance and measurements are recorded in
+[`phase-5-real-wedge-run.md`](./phase-5-real-wedge-run.md). The exact run reached
+inner iteration 469 with `rms[Rho] = -8.009653` (log10), and SU2 exited
+successfully.
 
-1. Check the binary exists and prints a version containing `8.6.0`.
-2. Run `scripts/build-su2-case.ts` in `build/su2-run` to write `inlet.cfg` and
-   `inlet.su2`.
-3. Run `SU2_CFD inlet.cfg` from that directory, teeing the console to
-   `su2.stdout.log`.
-4. **Assert that `history.csv` and `restart.csv` exist**, and exit 3 if not.
-
-Step 4 is the one that will fail first if any format assumption in
-`su2Results.ts` is wrong. That is deliberate: the script fails on a missing file
-rather than letting `check-su2-results.ts` throw a stack trace later.
-
-### Expected failure modes, in order of likelihood
-
-| Symptom | Cause | Fix |
-|---|---|---|
-| `MISSING history.csv` | `CONV_FILENAME` not applied, or file named differently | Check `CONV_FILENAME` in `inlet.cfg`; SU2 appends `.csv` |
-| `MISSING restart.csv` | `OUTPUT_FILES` did not take | `inlet.cfg` sets `OUTPUT_FILES= (RESTART_ASCII, PARAVIEW_ASCII, SURFACE_CSV)`; confirm SU2 echoed it |
-| Parser throws `no iteration column` | `HISTORY_OUTPUT` lacks `ITER` | `inlet.cfg` sets `HISTORY_OUTPUT= (ITER, RMS_RES)` |
-| Parser throws `not a finite number` | Column order differs from assumption | Read the actual header; the parser is name-driven except for `PointID` |
-| Solver diverges in <100 iterations | CFL 6 is too aggressive for this mesh | Drop `CFL_NUMBER` to 2, then 1, and note it |
-| `restart.csv` has 4 fields, not 7 | `WRT_RESTART_COMPACT` is on | It defaults to NO; if it is on, only coordinates and solution are written |
-
-The `inlet.cfg` already sets `OUTPUT_WRT_FREQ= 500` and `CONV_RESIDUAL_MINVAL=
--8`. At 10 iterations per second on a 7,200-cell mesh that is roughly a minute
-per 500 iterations, so the 30-minute Slurm ceiling is generous rather than
-measured.
+The Phase 2 inlet has since run with explicit supersonic inlet/outlet markers
+and segmented boundary faces. A first-order run reached the configured residual
+target and its restart matched the 120×60 mesh. This is a topology/convergence
+result only: an exploratory first-ramp extraction misses the 2% criteria, and
+higher-order attempts have not converged. See [`phase-5-inlet-run.md`](./phase-5-inlet-run.md).
 
 ---
 
-## 4. The part that is genuinely not written: shock extraction
+## 4. Restart topology and shock extraction
 
-After the run parses, there is one more piece of code to write, and it is the
-part I deliberately did **not** guess at.
+The checker no longer assumes that a flat restart can be reshaped safely. For a
+real run it:
 
-`check-su2-results.ts` prints the exact answer key (β = 18.3869°, p₂/p₁ = 3.3448
-at M 5.5, θ 10°) and the inflow Mach sampled from the restart, but it does not
-report the solved shock angle. The reason:
+1. Parses the sequential `PointID` values and the source SU2 mesh.
+2. Infers `nx × ny` from the first four-node quad and checks the point count.
+3. Verifies every volume element against the row-major structured connectivity.
+4. Compares each restart x/y coordinate to the mesh coordinate at that same
+   point index before using the grid layout.
+5. In wedge mode, recovers pressure from conservative variables, locates the
+   shock and compares median β and p₂/p₁ to exact θ–β–M theory. The inlet harness
+   uses `--topology-only` because inlet-specific shock extraction is not yet
+   accepted.
 
-- `extractWedgeShock` in `src/lib/wedge.ts` works on a **structured nx × ny
-  grid**. It takes a `Float64Array` of nodal values and a grid shape, finds the
-  shock by taking the median of local column-wise slopes, and refines it.
-- The SU2 restart is a **flat point list** with no shape attached.
+The actual run matched all 20,301 coordinates (maximum absolute difference
+`5.551115123125783e-17 m`) and all 20,000 quad connectivity rows. The measured
+shock was β = 18.5956° vs 18.3869° exact (+1.135%) and p₂/p₁ = 3.3460 vs 3.3448
+(+0.037%), both within the 2% acceptance threshold. The script exits nonzero if
+convergence, topology or either physics criterion fails.
 
-To connect them you need the mesh topology. Options, in order of least invented
-work:
-
-### Option 1 — reuse the generator's own indexing (simplest)
-
-`src/lib/su2Mesh.ts` writes the mesh, so it knows the point ordering. If the
-restart preserves that ordering (SU2 writes points in mesh order for a
-single-zone problem), you can reshape the restart arrays into the original
-`nx × ny` grid and call `extractWedgeShock` unchanged.
-
-**Verified while writing this document:** the generated mesh is
-`NPOIN= 7381`, `NELEM= 7200` (all type 9, quadrilateral), from
-`inletMeshFor(design, 120, 60)`. So the point list is
-`(nx+1) × (ny+1) = 121 × 61 = 7381`, which is a structured grid flattened in
-row-major order — **not** an arbitrary cloud. That makes Option 1 plausible.
-
-It is still an assumption until checked. The check:
-
-```ts
-import { inletMeshFor } from '../src/lib/inletSolve';
-import { DEFAULT_INLET } from '../src/lib/inlet';
-
-const mesh = inletMeshFor(DEFAULT_INLET, 120, 60);
-const g = mesh.grid as { x: Float64Array; y: Float64Array };
-
-// The restart is row-major over (nx+1) × (ny+1) if SU2 preserved mesh order.
-// Compare every point, and report the worst deviation rather than passing on
-// the first match: a partial match is a reordering, not agreement.
-let worst = 0;
-for (let i = 0; i < rest.nPoints; i++) {
-  worst = Math.max(worst, Math.abs(g.x[i] - rest.byName.get('x')!.values[i]),
-                          Math.abs(g.y[i] - rest.byName.get('y')!.values[i]));
-}
-console.log('worst coordinate deviation', worst);
-```
-
-If `worst` is ~0 (say < 1e-12), the ordering is preserved and you can index
-straight into a reshaped grid. If it is large, use Option 2.
-
-Note the shape: `mesh.grid` is `{ x: Float64Array, y: Float64Array }` over
-`(nx+1) × (ny+1)` nodes, and the solver arrays are cell-centred
-(`nx × ny`). Check which one the restart corresponds to before writing the
-reshape — being off by one in a dimension produces a visual shear that is easy
-to misread as a physics bug.
-
-### Option 2 — rebuild the grid from coordinates
-
-If the ordering is not preserved, bin the points by their `y` coordinate into
-`ny` rows, sort each row by `x`, and reshape. This is mechanical but needs care
-at the wall where the mesh may have been refined.
-
-### What the grading should then assert
-
-Same criterion as Phase 1, so the result is comparable:
-
-| Quantity | Criterion | Phase 1 achieved |
-|---|---|---|
-| β | within 2 % of θ-β-M | +1.62 % |
-| p₂/p₁ | within 2 % of theory | −0.04 % |
-
-Report both, plus the grid and the solver settings, because a comparison between
-two solvers on different grids is not a comparison.
+Synthetic parser fixtures remain explicitly labelled and are not used as
+substitutes for solver output. An opt-in test parses a real run when
+`SU2_REAL_WORKDIR` points at its artifacts; the repository does not check in the
+multi-megabyte solver restart or binary.
 
 ---
 
-## 5. Making CI verify it
+## 5. CI and remaining external work
 
-Once a run has succeeded once, the artefacts can be committed and CI can grade
-them without needing SU2:
+CI continues to test the parser, topology/extraction helpers, and exact physics
+without compiling SU2 on every push. To re-run the actual integration test when
+real outputs are available:
 
-1. Copy `history.csv` and `restart.csv` to `fixtures/su2/` under their real
-   names (`history.csv`, not `history.synthetic.csv`).
-2. Un-skip the test in `src/lib/su2Results.test.ts` that reads them.
-3. Add a CI step running `scripts/check-su2-results.ts --workdir fixtures/su2`
-   and asserting the β and p₂/p₁ criteria.
-4. Delete the synthetic fixtures and the paragraphs in `docs/phase-3.md` and
-   this document that say no run exists.
+```bash
+SU2_REAL_WORKDIR=/path/to/run npx vitest run src/lib/su2Results.test.ts
+```
 
-**Do not skip step 4.** A repository that keeps both synthetic and real fixtures
-will eventually have someone cite the synthetic one.
-
-What CI still cannot do: re-run SU2. The compile is too slow for per-push CI. A
-nightly job with the container is the honest way to get that coverage, and it
-should be described as nightly rather than implied to be per-push.
+The remaining inlet work is specifically higher-order convergence and
+calibration of the two-ramp extraction across mesh refinement before using it as
+an acceptance gate. The current first-order diagnostic is outside the 2% targets;
+the extractor uses geometric bounds and continuity but its plateau probes are
+not yet validated. The Slurm scripts are also unsubmitted because there is no
+cluster configured here. Do not copy the wedge verdict onto either item.
 
 ---
 
@@ -321,38 +263,36 @@ it only when the mesh grows.
 
 ## 7. Checklist
 
-Copy this into the PR that closes the gap. Each box needs an artefact, not an
-assertion.
+The wedge benchmark items below are complete and documented. The inlet BC and
+first-order topology/convergence path now also pass; inlet physics grading and
+cluster execution remain open.
 
 ```
-[ ] SU2 binary obtained, version confirmed as 8.6.0          -> paste `SU2_CFD --version`
-[ ] ./scripts/su2-run.sh --check passes                       -> paste the output
-[ ] First run completes, exit 0                               -> paste the tail of su2.stdout.log
-[ ] history.csv parses                                        -> paste the convergence summary
-[ ] restart.csv parses                                        -> paste nPoints and the field list
-[ ] Pressure cross-check agrees to <1e-3 relative             -> paste the number
-[ ] Shock extraction wired (Option 1 or 2)                    -> the code, in this PR
-[ ] beta within 2% of theta-beta-M                            -> paste the value and the criterion
-[ ] p2/p1 within 2% of theory                                 -> paste the value and the criterion
-[ ] Real fixtures committed, synthetic ones deleted            -> `git ls-files fixtures/su2`
-[ ] Skipped test un-skipped and passing                       -> paste the test name
-[ ] Slurm dry-run prints a sane sbatch command                -> paste it
-[ ] Slurm job COMPLETED on a real cluster                     -> paste `sacct -j <id>`
-[ ] Docs updated: phase-3.md, phase-5-integration.md, roadmap -> the diff
+[x] Serial SU2 v8.6.0 built; release confirmed with `SU2_CFD --help`
+[x] Wedge mesh generated and consumed; SU2 exited successfully
+[x] Real history/restart parsed; convergence summary recorded
+[x] Restart IDs, coordinates and all structured quad connectivity checked
+[x] beta within 2% of theta-beta-M (measured +1.135%)
+[x] p2/p1 within 2% of theory (measured +0.037%)
+[x] Opt-in test parses the actual run when SU2_REAL_WORKDIR is set
+[x] Phase 2 inlet/outlet BCs and segmented boundary faces accepted by SU2
+[x] First-order 120×60 inlet residual target and restart topology pass
+[x] First-order 180×90 inlet continuation reaches target; topology verified
+[ ] Inlet-specific ramp-shock extraction meets both 2% targets
+[ ] Higher-order inlet refinement converges
+[ ] Slurm dry-run prints a sane sbatch command
+[ ] Slurm job COMPLETED on a real cluster
 ```
 
-The last row of the checklist is the one that matters most. When the run
-happens, `docs/phase-3.md` §5 must change from *"no SU2 solution exists"* to
-whatever actually happened, with the numbers. That is the difference between
-this project's documentation and a brochure.
+The synthetic fixtures remain labelled and separate; the large external solver
+outputs are not committed. The wedge-specific result and scope boundary are
+recorded in `docs/phase-5-real-wedge-run.md`.
 
 ---
 
 ## 8. What this document does not do
 
-- It does not claim SU2 works. Nothing has been run.
-- It does not guess the shock extraction. The remaining work is described, and
-  the reason it was not guessed is stated.
-- It does not estimate run times. The Slurm ceiling is a guess and is labelled
-  as one.
+- It records separate real wedge and first-order inlet runs, with different acceptance scopes.
+- It does not claim the Phase 2 inlet physics is validated: the exploratory ramp metrics miss 2%, and higher-order convergence remains open.
+- It does not estimate cluster run times. The Slurm ceiling is a guess and is labelled as one.
 - It does not promise the container route works. The tag is unverified here.

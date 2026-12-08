@@ -12,6 +12,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { ShieldCheck, ShieldAlert, Link2 } from 'lucide-react';
 import { evaluateExport, VALID_CATEGORIES, type Classification, type ExportCategory } from '../../lib/exportPolicy';
 import { AuditLog, verifyChain, type AuditEntry } from '../../lib/auditLog';
+import { EXPORT_POLICY_NOTICE } from '../../lib/exportPolicyNotice';
 import { ProvenanceChip } from '../common/Provenance';
 
 const DESTINATIONS = ['nato', 'other', 'sanctioned'] as const;
@@ -80,8 +81,8 @@ export const ExportControlPanel: React.FC = () => {
           </p>
         </div>
         <ProvenanceChip
-          source="solved"
-          detail="Computed by src/lib/exportPolicy.ts — the TypeScript mirror, conformance-tested against policy/export_control.rego via regopy."
+          source="evaluated"
+          detail="Computed by deterministic src/lib/exportPolicy.ts rules and conformance-tested against Rego in CI. Thresholds are placeholders, not authoritative legal rules."
         />
       </div>
 
@@ -170,6 +171,15 @@ export const ExportControlPanel: React.FC = () => {
         )}
       </div>
 
+      <p
+        role="note"
+        className="rounded-md border px-3 py-2 text-xs font-semibold"
+        style={{ color: '#ffd27a', background: 'rgba(255,170,0,0.08)', borderColor: 'rgba(255,170,0,0.3)' }}
+        data-testid="export-policy-notice"
+      >
+        {EXPORT_POLICY_NOTICE}
+      </p>
+
       <div className="text-xs space-y-1" style={{ color: '#7688a6' }}>
         <div className="flex items-center gap-1">
           <Link2 size={12} />
@@ -185,11 +195,6 @@ export const ExportControlPanel: React.FC = () => {
           The audit chain detects edits, deletions and reordering. It does <em>not</em> detect a
           forger who recomputes every hash — the head must be witnessed elsewhere. That limit is
           tested, not hidden.
-        </p>
-        <p>
-          <strong style={{ color: '#fca5a5' }}>Thresholds are invented placeholders</strong>, not
-          legal control-list values. This is a demonstration of the machinery, not an export
-          decision tool.
         </p>
       </div>
     </div>

@@ -11,7 +11,7 @@ import ValidationEnginePanel from './components/validation/ValidationEnginePanel
 import OptimizationPanel from './components/optimization/OptimizationPanel';
 import ExportHandoffPanel from './components/export/ExportHandoffPanel';
 import type { AppSection } from './types/aeroforge';
-import { DemoBanner } from './components/common/Provenance';
+import { DemoBanner, ProvenanceChip, type DataSource } from './components/common/Provenance';
 import { WedgeVerificationPanel } from './components/phase1/WedgeVerificationPanel';
 import { ExportControlPanel } from './components/phase1/ExportControlPanel';
 
@@ -196,6 +196,48 @@ const AeroForgeLoadingScreen: React.FC<{ onComplete: () => void }> = ({ onComple
   );
 };
 
+// Every routed panel must declare a provenance state and explanation. This
+// exhaustive map makes adding a new AppSection without an explicit source a
+// TypeScript error; the chip is rendered consistently above the panel content.
+const PANEL_PROVENANCE: Record<AppSection, { source: DataSource; detail: string }> = {
+  dashboard: {
+    source: 'simulated',
+    detail: 'Dashboard telemetry and activity indicators are seeded demo fixtures; they are not live system measurements.',
+  },
+  'phase1-wedge': {
+    source: 'mixed',
+    detail: 'The browser Euler wedge solve is computed when run; exact comparison values are derived. A separate first-order SU2 inlet run reached its residual target and passed restart topology, but the exploratory shock scan misses 2% and this UI does not attach solver outputs.',
+  },
+  'cad-agent': {
+    source: 'mixed',
+    detail: 'Engineering KPIs are derived from tested physics; CAD geometry and agent activity are illustrative. No CAD kernel or LLM is connected.',
+  },
+  'cfd-agent': {
+    source: 'mixed',
+    detail: 'Some inlet KPIs are derived; CFD fields, residuals and convergence displays are simulated. No external CFD solver is connected.',
+  },
+  'geometry-engine': {
+    source: 'simulated',
+    detail: 'Geometry controls and tool labels are a UI preview; this panel does not invoke a production CAD kernel.',
+  },
+  'knowledge-graph': {
+    source: 'simulated',
+    detail: 'Knowledge examples are local demo content; no graph or retrieval backend is connected.',
+  },
+  validation: {
+    source: 'evaluated',
+    detail: 'Some checks evaluate derived engineering values; standards labels are previews and are not a standards-compliance determination.',
+  },
+  optimization: {
+    source: 'simulated',
+    detail: 'Optimization activity is a deterministic demo; it does not run an optimizer against a solver.',
+  },
+  export: {
+    source: 'mixed',
+    detail: 'The Phase 4 policy preview runs local demonstration rules with illustrative thresholds; the adjacent legacy export/handoff panel is a UI mock, not a real export pipeline.',
+  },
+};
+
 // ── Section Renderer ───────────────────────────────────────────────────────────
 const SectionRenderer: React.FC<{
   section: AppSection;
@@ -227,6 +269,12 @@ const SectionRenderer: React.FC<{
         exit={{ opacity: 0, y: -10 }}
         transition={{ duration: 0.25 }}
       >
+        <div className="mb-3 flex justify-end" data-testid="panel-provenance">
+          <ProvenanceChip
+            source={PANEL_PROVENANCE[section].source}
+            detail={PANEL_PROVENANCE[section].detail}
+          />
+        </div>
         {sections[section]}
       </motion.div>
     </AnimatePresence>

@@ -1,0 +1,30 @@
+[build-system]
+requires = ["setuptools==84.2.1"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "aeroforge-integration"
+version = "0.1.0"
+requires-python = ">=3.11,<3.12"
+dependencies = [
+  "fastapi==0.165.2",
+  "starlette==1.10.0",
+  "uvicorn[standard]==0.34.2",
+  "pydantic==2.11.4",
+]
+
+[project.optional-dependencies]
+test = ["pytest==9.0.3", "httpx2==2.18.1"]
+cad = ["cadquery==2.5.2", "gmsh==4.13.1"]
+audit = ["pip-audit==2.9.0"]
+
+[project.scripts]
+aeroforge-api = "aeroforge_integration.server:main"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["aeroforge_integration*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"

@@ -14,8 +14,9 @@ import { DEFAULT_INLET } from './inlet';
 import { writeSu2Mesh } from './su2Mesh';
 import { writeSu2Case, su2StatusNote } from './su2Case';
 import { atmosphereAt } from './atmosphere';
+import { EXPORT_POLICY_NOTICE } from './exportPolicyNotice';
 
-export const CEP_VERSION = '1.0';
+export const CEP_VERSION = '1.1';
 
 export interface ArtifactRecord {
   path: string;
@@ -41,6 +42,8 @@ export interface CepManifest {
     passed: boolean;
   };
   case_parameters: Record<string, number | string | boolean>;
+  /** Export-control policy is illustrative; never a legal determination. */
+  export_policy_notice: string;
   artifacts: ArtifactRecord[];
   /** sha256 of the bundle's own `manifest.json` cannot be included; see note. */
   manifest_note: string;
@@ -218,9 +221,10 @@ export async function buildCepBundle(input: BundleInput): Promise<CepBundle> {
     // ── Phase 3 sidecar inputs ───────────────────────────────────────────
     // The mesh and case are generated from the same geometry the browser
     // solver used, so a SU2 run would be comparable rather than merely similar.
-    // They are UNRUN: SU2 is not available where these were produced (its
-    // release binaries are served from a host this environment cannot reach).
-    // The case file says so in its own header.
+    // The Phase 2 inlet has a real first-order run with convergence and restart
+    // topology checks, but its exploratory shock metrics miss the 2% targets;
+    // higher-order attempts did not converge. The case note avoids claiming an
+    // inlet-physics validation.
     {
       path: 'su2/inlet.su2',
       data: su2Mesh,
@@ -273,6 +277,7 @@ export async function buildCepBundle(input: BundleInput): Promise<CepBundle> {
       criterion_pct: 2,
       passed: r.meetsExitCriterion,
     },
+    export_policy_notice: EXPORT_POLICY_NOTICE,
     case_parameters: {
       mach: r.request.mach,
       altitude_m: r.request.altitudeM,

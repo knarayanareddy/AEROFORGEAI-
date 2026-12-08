@@ -1,28 +1,21 @@
-// Grade a finished SU2 run against the Phase 2/3 expectations.
-//
-// Reads history.csv and restart.csv from a workdir, extracts the wedge shock
-// angle from the restart the same way the Phase 1 solver's output is graded,
-// and compares against exact oblique-shock theory.
-//
-// THIS IS THE INTEGRATION POINT THAT HAS NOT HAPPENED. The analysis below is
-// real: the shock extraction reuses extractWedgeShock, the theory values come
-// from the same exact solver the golden tests use. What has never run is the
-// SU2 half — this script has only been exercised against the synthetic fixtures.
+// Grade a real, structured SU2 wedge run against exact oblique-shock theory.
+// The restart is only reshaped after its PointID order and coordinates have been
+// checked against the source SU2 mesh and its quadrilateral connectivity.
 //
 // Usage:
-//   npx tsx scripts/check-su2-results.ts --workdir build/su2-run
+//   npx tsx scripts/check-su2-results.ts --workdir build/wedge --mesh wedge.su2
 //   npx tsx scripts/check-su2-results.ts --workdir fixtures/su2 --synthetic
 
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
-import { join } from 'node:path';
+import { isAbsolute, join } from 'node:path';
 import {
   convergenceSummary,
-  machFromConservative,
   missingEulerFields,
   nonPositivePressure,
   parseHistoryCsv,
   parseRestartCsv,
   pressureFromConservative,
+  extractStructuredShock,
 } from '../src/lib/su2Results';
 import { obliqueShock, thetaMaxDeg } from '../src/lib/obliqueShock';
 
@@ -34,18 +27,26 @@ interface Args {
   json: boolean;
   history: string | null;
   restart: string | null;
+  mesh: string | null;
+  nx: number | null;
+  ny: number | null;
+  topologyOnly: boolean;
 }
 
 function parseArgs(argv: string[]): Args {
   const a: Args = {
     workdir: 'build/su2-run', synthetic: false, mach: 5.5, theta: 10, json: false,
-    history: null, restart: null,
+    history: null, restart: null, mesh: null, nx: null, ny: null, topologyOnly: false,
   };
   for (let i = 0; i < argv.length; i++) {
     switch (argv[i]) {
       case '--workdir': a.workdir = argv[++i]; break;
       case '--history': a.history = argv[++i]; break;
       case '--restart': a.restart = argv[++i]; break;
+      case '--mesh': a.mesh = argv[++i]; break;
+      case '--nx': a.nx = Number(argv[++i]); break;
+      case '--ny': a.ny = Number(argv[++i]); break;
+      case '--topology-only': a.topologyOnly = true; break;
       case '--synthetic': a.synthetic = true; break;
       case '--mach': a.mach = Number(argv[++i]); break;
       case '--theta': a.theta = Number(argv[++i]); break;
@@ -57,6 +58,76 @@ function parseArgs(argv: string[]): Args {
 
 const args = parseArgs(process.argv.slice(2));
 const say = (s = '') => { if (!args.json) console.log(s); };
+
+interface VerifiedTopology {
+  nx: number;
+  ny: number;
+  nPoints: number;
+  maxCoordinateError: number;
+  checkedQuads: number;
+}
+
+/** Parse and verify the structured point/cell ordering written to the SU2 mesh. */
+function verifyMeshTopology(meshText: string, restart: ReturnType<typeof parseRestartCsv>): VerifiedTopology {
+  const lines = meshText.split(/\r?\n/).map((line) => line.trim());
+  const section = (key: 'NPOIN' | 'NELEM') => {
+    const index = lines.findIndex((line) => new RegExp(`^${key}\\s*=`).test(line));
+    if (index < 0) throw new Error(`mesh has no ${key} section`);
+    const count = Number(lines[index].split('=')[1].trim());
+    if (!Number.isInteger(count) || count < 1) throw new Error(`mesh ${key} count is invalid`);
+    return { index, count };
+  };
+  const pointSection = section('NPOIN');
+  const meshPoints = lines.slice(pointSection.index + 1, pointSection.index + 1 + pointSection.count).map((line, i) => {
+    const cells = line.split(/\s+/).map(Number);
+    if (cells.length < 2 || !Number.isFinite(cells[0]) || !Number.isFinite(cells[1])) {
+      throw new Error(`mesh point ${i} is malformed`);
+    }
+    return [cells[0], cells[1]] as const;
+  });
+  if (meshPoints.length !== pointSection.count) throw new Error('mesh NPOIN rows are truncated');
+  if (restart.nPoints !== pointSection.count) {
+    throw new Error(`restart declares ${restart.nPoints} points but mesh declares ${pointSection.count}`);
+  }
+
+  const elementSection = section('NELEM');
+  if (elementSection.count < 1) throw new Error('mesh has no volume elements');
+  const first = lines[elementSection.index + 1]?.split(/\s+/).map(Number) ?? [];
+  if (first.length < 5 || first[0] !== 9) throw new Error('structured wedge mesh must use four-node SU2 quadrilaterals');
+  const nx = first[4] - first[1] - 1;
+  if (!Number.isInteger(nx) || nx < 1 || elementSection.count % nx !== 0) {
+    throw new Error('cannot infer structured nx from the first quadrilateral');
+  }
+  const ny = elementSection.count / nx;
+  if (args.nx !== null && args.nx !== nx) throw new Error(`--nx=${args.nx} disagrees with mesh topology nx=${nx}`);
+  if (args.ny !== null && args.ny !== ny) throw new Error(`--ny=${args.ny} disagrees with mesh topology ny=${ny}`);
+  if ((nx + 1) * (ny + 1) !== pointSection.count) {
+    throw new Error(`mesh dimensions ${nx}×${ny} imply ${(nx + 1) * (ny + 1)} points, got ${pointSection.count}`);
+  }
+
+  for (let cell = 0; cell < elementSection.count; cell++) {
+    const tokens = lines[elementSection.index + 1 + cell]?.split(/\s+/).map(Number) ?? [];
+    const i = cell % nx;
+    const j = Math.floor(cell / nx);
+    const n0 = i + j * (nx + 1);
+    const expected = [9, n0, n0 + 1, n0 + nx + 2, n0 + nx + 1];
+    if (tokens.length < expected.length || expected.some((id, k) => tokens[k] !== id)) {
+      throw new Error(`mesh element ${cell} violates row-major structured quad topology`);
+    }
+  }
+
+  const x = restart.byName.get('x')?.values;
+  const y = restart.byName.get('y')?.values;
+  if (!x || !y) throw new Error('restart has no x/y coordinate fields');
+  let maxCoordinateError = 0;
+  for (let k = 0; k < pointSection.count; k++) {
+    const error = Math.max(Math.abs(x[k] - meshPoints[k][0]), Math.abs(y[k] - meshPoints[k][1]));
+    maxCoordinateError = Math.max(maxCoordinateError, error);
+    const tolerance = 1e-12 * Math.max(1, Math.abs(meshPoints[k][0]), Math.abs(meshPoints[k][1]));
+    if (error > tolerance) throw new Error(`restart point ${k} does not match mesh point ${k} (coordinate error ${error})`);
+  }
+  return { nx, ny, nPoints: pointSection.count, maxCoordinateError, checkedQuads: elementSection.count };
+}
 
 say('────────────────────────────────────────────────────────');
 say(' AeroForge · SU2 result check');
@@ -71,9 +142,10 @@ say('─────────────────────────
 // look like real output.
 const histPath = args.history ?? join(args.workdir, 'history.csv');
 const restPath = args.restart ?? join(args.workdir, 'restart.csv');
+const meshPath = args.mesh ? (isAbsolute(args.mesh) ? args.mesh : join(args.workdir, args.mesh)) : join(args.workdir, 'wedge.su2');
 
 if (!args.synthetic) {
-  for (const p of [histPath, restPath]) {
+  for (const p of [histPath, restPath, meshPath]) {
     if (!existsSync(p)) {
       console.error(`MISSING ${p}`);
       console.error('If the run has not happened yet, that is expected: see docs/phase-5-integration.md §3.');
@@ -129,6 +201,22 @@ if (conv.decadesDropped < 1) {
 const rest = parseOrDie('restart.csv', restPath, parseRestartCsv);
 say('');
 say(`Restart: ${rest.nPoints} points, ${rest.fields.length} fields`);
+
+let topology: VerifiedTopology | null = null;
+let shock: ReturnType<typeof extractStructuredShock> | null = null;
+if (!args.synthetic) {
+  try {
+    topology = verifyMeshTopology(readFileSync(meshPath, 'utf8'), rest);
+    if (!args.topologyOnly) shock = extractStructuredShock(rest, topology.nx, topology.ny);
+    say(`Topology: ${topology.nx}×${topology.ny} structured quads; ${topology.checkedQuads} connectivity rows verified`);
+    say(`  restart point order matches mesh, max coordinate difference ${topology.maxCoordinateError.toExponential(3)} m`);
+    if (shock) say(`Shock: ${shock.validSamples} samples, beta ${shock.betaDeg.toFixed(4)}°, p2/p1 ${shock.pressureRatio.toFixed(4)}`);
+    else if (args.topologyOnly) say('Physics extraction skipped by --topology-only (not a physics verdict).');
+  } catch (e) {
+    console.error(`FAIL  restart topology or shock extraction: ${e instanceof Error ? e.message : String(e)}`);
+    process.exit(1);
+  }
+}
 
 const missing = missingEulerFields(rest);
 if (missing.length > 0) {
@@ -203,65 +291,50 @@ for (let i = 0; i < rest.nPoints; i++) {
   }
 }
 
-// ── The physics ──────────────────────────────────────────────────────────────
-//
-// The exact answer key. If the run is at a wedge angle beyond detachment, there
-// is no oblique-shock solution to compare against and the comparison must say
-// so rather than reporting a 30% "error" that is really a detached shock.
-const thetaMax = thetaMaxDeg(args.mach);
+// ── Exact wedge comparison ───────────────────────────────────────────────────
+let physics: { exactBetaDeg: number; betaErrorPercent: number; exactPressureRatio: number; pressureRatioErrorPercent: number; betaPass: boolean; pressureRatioPass: boolean } | null = null;
 say('');
 say('Physics');
-say(`  freestream Mach        ${args.mach}`);
-say(`  wedge angle            ${args.theta}°`);
-say(`  detachment angle       ${thetaMax.toFixed(2)}°`);
-
-if (args.theta >= thetaMax) {
-  say('  The wedge is detached at this Mach; there is no oblique-shock reference.');
-  say('  Any extracted angle would be an artefact of the extraction, not a result.');
+if (args.topologyOnly) {
+  say('  skipped: this is a topology/convergence check, not a wedge physics verdict.');
 } else {
-  const exact = obliqueShock(args.mach, args.theta);
-  if (!exact.attached) throw new Error('theory says detached but theta < thetaMax - inconsistent');
-  const betaExact = exact.betaDeg;
-  const pRatioExact = exact.pressureRatio;
-
-  // Sample the field along the top of the wedge. The Phase 1 extractor works on
-  // a grid; here the restart is unstructured, so take the row of points nearest
-  // the wall and look for the pressure jump along x.
-  const machField = new Float64Array(rest.nPoints);
-  for (let i = 0; i < rest.nPoints; i++) {
-    const p = rest.byName.get('Pressure')?.values[i] ?? pressureFromConservative(rho[i], mx[i], my[i], e[i]);
-    machField[i] = machFromConservative(rho[i], mx[i], my[i], p);
+  const thetaMax = thetaMaxDeg(args.mach);
+  say(`  freestream Mach        ${args.mach}`);
+  say(`  wedge angle            ${args.theta}°`);
+  say(`  detachment angle       ${thetaMax.toFixed(2)}°`);
+  if (args.theta >= thetaMax) {
+    say('  Detached wedge: no attached oblique-shock answer exists.');
+  } else if (shock) {
+    const exact = obliqueShock(args.mach, args.theta);
+    if (!exact.attached) throw new Error('theory says detached but theta < thetaMax - inconsistent');
+    const betaErrorPercent = (100 * (shock.betaDeg - exact.betaDeg)) / exact.betaDeg;
+    const pressureRatioErrorPercent = (100 * (shock.pressureRatio - exact.pressureRatio)) / exact.pressureRatio;
+    physics = {
+      exactBetaDeg: exact.betaDeg,
+      betaErrorPercent,
+      exactPressureRatio: exact.pressureRatio,
+      pressureRatioErrorPercent,
+      betaPass: Math.abs(betaErrorPercent) < 2,
+      pressureRatioPass: Math.abs(pressureRatioErrorPercent) < 2,
+    };
+    say(`  exact beta (θ–β–M)     ${exact.betaDeg.toFixed(4)}°`);
+    say(`  extracted beta         ${shock.betaDeg.toFixed(4)}° (${betaErrorPercent >= 0 ? '+' : ''}${betaErrorPercent.toFixed(3)}%)`);
+    say(`  exact p2/p1             ${exact.pressureRatio.toFixed(4)}`);
+    say(`  extracted p2/p1         ${shock.pressureRatio.toFixed(4)} (${pressureRatioErrorPercent >= 0 ? '+' : ''}${pressureRatioErrorPercent.toFixed(3)}%)`);
+    say(`  2% criteria             beta ${physics.betaPass ? 'PASS' : 'FAIL'}, pressure ratio ${physics.pressureRatioPass ? 'PASS' : 'FAIL'}`);
   }
-
-  const ys = rest.byName.get('y')!.values;
-  const yMin = Math.min(...ys);
-  const yWall = Array.from(ys).filter((y) => y <= yMin + 1e-6).length;
-
-  // The freestream state is the far field: the most common density, essentially.
-  // Take the maximum-x point as representative of the undisturbed inflow.
-  const xs = rest.byName.get('x')!.values;
-  let iMinX = 0;
-  for (let i = 1; i < rest.nPoints; i++) if (xs[i] < xs[iMinX]) iMinX = i;
-
-  say(`  points on the wall row  ${yWall}`);
-  say(`  exact beta (θ-β-M)      ${betaExact.toFixed(4)}°`);
-  say(`  exact p2/p1             ${pRatioExact.toFixed(4)}`);
-  say(`  inflow Mach (sampled)   ${machField[iMinX].toFixed(4)}`);
-  say('');
-  say('  The shock angle itself is NOT extracted here.');
-  say('  extractWedgeShock in src/lib/wedge.ts expects a structured (nx × ny) grid');
-  say('  and the SU2 restart is a flat point list. Wiring the two together is the');
-  say('  remaining task, described in docs/phase-5-integration.md §4. Guessing an');
-  say('  angle from an unstructured cloud without that step would produce a number');
-  say('  nobody could defend.');
 }
 
 const report = {
   workdir: args.workdir,
   synthetic: args.synthetic,
+  topologyOnly: args.topologyOnly,
   mach: args.mach,
   thetaDeg: args.theta,
   convergence: conv,
+  topology,
+  shock,
+  physics,
   restart: { nPoints: rest.nPoints, fields: rest.fields.map((f) => f.name) },
   pressureCrossCheckWorst: rest.byName.has('Pressure') ? worstP : null,
 };
@@ -280,4 +353,20 @@ if (args.synthetic) {
   say('RESULT: PARSER OK — no SU2 run has been verified by this output.');
   process.exit(0);
 }
-say('RESULT: run parsed and internally consistent. Shock angle not yet extracted.');
+const failures: string[] = [];
+if (conv.finalLog10Residual > -8) failures.push(`final density residual ${conv.finalLog10Residual} is above -8`);
+if (!topology) failures.push('mesh/restart topology was not verified');
+if (!args.topologyOnly) {
+  if (!physics) failures.push('no attached-shock theory comparison was available');
+  else {
+    if (!physics.betaPass) failures.push(`shock-angle error ${physics.betaErrorPercent.toFixed(3)}% exceeds 2%`);
+    if (!physics.pressureRatioPass) failures.push(`pressure-ratio error ${physics.pressureRatioErrorPercent.toFixed(3)}% exceeds 2%`);
+  }
+}
+if (failures.length) {
+  for (const failure of failures) console.error(`FAIL  ${failure}`);
+  say('RESULT: REAL SU2 RUN FAILED THE ACCEPTANCE GATE.');
+  process.exit(1);
+}
+if (args.topologyOnly) say('RESULT: REAL SU2 OUTPUT PARSED AND TOPOLOGY VERIFIED; PHYSICS NOT GRADED.');
+else say('RESULT: REAL SU2 RUN VERIFIED — convergence, restart topology, shock angle and pressure ratio passed.');

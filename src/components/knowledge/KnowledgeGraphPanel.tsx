@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { motion } from 'framer-motion';
-import { Search, BookOpen, Database, Zap, Share2, Link } from 'lucide-react';
+import { Search, Database, Share2 } from 'lucide-react';
 import { useInterval } from '../../utils/hooks';
 
 // ── Knowledge graph SVG visualization ─────────────────────────────────────────
@@ -24,7 +24,7 @@ const GRAPH_NODES: GraphNode[] = [
   { id: 'n06', type: 'formula', label: 'θ-β-M relation', x: 10, y: 12, connections: [], strength: 0.5 },
   { id: 'n07', type: 'material', label: 'Ti-6Al-4V', x: 22, y: 70, connections: ['n08', 'n09'], strength: 0.8 },
   { id: 'n08', type: 'standard', label: 'AMS 4928', x: 8, y: 85, connections: [], strength: 0.6 },
-  { id: 'n09', type: 'constraint', label: 'Temp Limit 1750K', x: 30, y: 88, connections: [], strength: 0.7 },
+  { id: 'n09', type: 'constraint', label: 'Thermal limit (unverified)', x: 30, y: 88, connections: [], strength: 0.7 },
   { id: 'n10', type: 'component', label: 'C-D Nozzle', x: 75, y: 72, connections: ['n11', 'n12'], strength: 0.8 },
   { id: 'n11', type: 'constraint', label: 'Area Ratio Ae/A*', x: 90, y: 60, connections: ['n13'], strength: 0.7 },
   { id: 'n12', type: 'paper', label: 'NASA-CR-195446', x: 88, y: 82, connections: [], strength: 0.5 },
@@ -196,10 +196,10 @@ const InteractiveKnowledgeGraph: React.FC = () => {
 
 // ── Search / Query Interface ───────────────────────────────────────────────────
 const SAMPLE_QUERIES = [
-  { q: 'oblique shock ramp angle Mach 5.5', result: 'Found 47 nodes · 8 papers · 3 formulas' },
-  { q: 'Ti-6Al-4V max operating temperature', result: 'AMS 4928: T_max = 1750K (standard use)' },
-  { q: 'total pressure recovery MIL-SPEC', result: 'MIL-E-5007D: η_p > 0.92 (subsonic), > 0.85 (supersonic)' },
-  { q: 'NACA 0012 lift coefficient design point', result: 'Cl=0.412 at AoA=4.2°, M=0.72 (AIAA-99-4878)' },
+  { q: 'oblique shock ramp angle Mach 5.5', result: 'DEMO ONLY — no retrieval backend is connected; no source search was performed.' },
+  { q: 'Ti-6Al-4V max operating temperature', result: 'UNVERIFIED — no authoritative material specification or clause was retrieved.' },
+  { q: 'total pressure recovery MIL-SPEC', result: 'UNVERIFIED — MIL-E-5007D applicability and cited threshold have not been checked.' },
+  { q: 'NACA 0012 lift coefficient design point', result: 'UNVERIFIED — no paper or source document was retrieved for this value.' },
 ];
 
 const GraphRAGQuery: React.FC = () => {
@@ -240,7 +240,7 @@ const GraphRAGQuery: React.FC = () => {
       <div className="flex items-center gap-2 mb-3">
         <Search size={13} style={{ color: '#9f5ffb' }} />
         <span className="text-sm font-semibold" style={{ color: '#e8f4ff' }}>Graph RAG Query Interface</span>
-        <span className="af-badge-info ml-auto">14,820 nodes · 38,410 edges</span>
+        <span className="af-badge-warn ml-auto">NO RETRIEVAL BACKEND</span>
       </div>
 
       <div className="flex gap-2 mb-3">
@@ -323,20 +323,17 @@ const GraphRAGQuery: React.FC = () => {
 // ── Knowledge Stats ────────────────────────────────────────────────────────────
 const KnowledgeStats: React.FC = () => {
   const stats = [
-    { label: 'AIAA Papers', value: '2,847', icon: <BookOpen size={14} />, color: '#ff6b2b' },
-    { label: 'Design Standards', value: '312', icon: <Database size={14} />, color: '#9f5ffb' },
-    { label: 'Graph Nodes', value: '14,820', icon: <Share2 size={14} />, color: '#00d4ff' },
-    { label: 'Relationships', value: '38,410', icon: <Link size={14} />, color: '#00ff88' },
-    { label: 'Physics Formulas', value: '5,612', icon: <Zap size={14} />, color: '#ffaa00' },
-    { label: 'Materials DB', value: '1,204', icon: <Database size={14} />, color: '#0066ff' },
+    { label: 'Verified indexed sources', value: '0', icon: <Database size={14} />, color: '#ffaa00' },
+    { label: 'Retrieval backend', value: 'UNAVAILABLE', icon: <Share2 size={14} />, color: '#ffaa00' },
+    { label: 'Standards clause audit', value: 'NOT DONE', icon: <Database size={14} />, color: '#ffaa00' },
   ];
 
   return (
-    <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
+    <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
       {stats.map(s => (
         <div key={s.label} className="af-glass-card p-3 text-center">
-          <div className="flex justify-center mb-1" style={{ color: s.color }}><span style={{ color: s.color }}>{s.icon}</span></div>
-          <div className="text-base font-bold font-mono" style={{ color: s.color }}>{s.value}</div>
+          <div className="flex justify-center mb-1" style={{ color: s.color }}>{s.icon}</div>
+          <div className="text-sm font-bold font-mono" style={{ color: s.color }}>{s.value}</div>
           <div className="text-xs mt-0.5" style={{ color: '#7688a6' }}>{s.label}</div>
         </div>
       ))}
@@ -346,22 +343,13 @@ const KnowledgeStats: React.FC = () => {
 
 // ── Main Panel ─────────────────────────────────────────────────────────────────
 const KnowledgeGraphPanel: React.FC = () => {
-  const categories = [
-    { label: 'Propulsion Systems', count: 4821, pct: 32 },
-    { label: 'Aerodynamics', count: 3240, pct: 22 },
-    { label: 'Materials', count: 2180, pct: 15 },
-    { label: 'Hypersonics', count: 1890, pct: 13 },
-    { label: 'Structural', count: 1320, pct: 9 },
-    { label: 'Thermal', count: 1369, pct: 9 },
-  ];
-
   return (
     <div className="space-y-4">
       {/* Header */}
       <div>
-        <h2 className="text-lg font-bold af-gradient-text">Knowledge Graph (Graph RAG)</h2>
-        <p className="text-xs" style={{ color: '#7688a6' }}>
-          Aerospace domain knowledge · AIAA papers · MIL-SPEC standards · Physics formulas · Materials DB
+        <h2 className="text-lg font-bold af-gradient-text">Knowledge graph prototype · no backend</h2>
+        <p className="text-xs" style={{ color: '#ffaa00' }}>
+          Static labels and examples only. No indexed corpus, live retrieval, source verification, or authoritative standards database is connected.
         </p>
       </div>
 
@@ -374,65 +362,16 @@ const KnowledgeGraphPanel: React.FC = () => {
         <div className="lg:col-span-3 af-glass-card p-4">
           <div className="flex items-center gap-2 mb-3">
             <Share2 size={13} />
-            <span className="text-sm font-semibold" style={{ color: '#e8f4ff' }}>Live Knowledge Graph</span>
-            <div className="af-dot-live ml-auto" />
+            <span className="text-sm font-semibold" style={{ color: '#e8f4ff' }}>Illustrative reference map (not retrieved)</span>
           </div>
           <InteractiveKnowledgeGraph />
         </div>
 
         {/* Right column */}
         <div className="lg:col-span-2 space-y-4">
-          {/* Categories */}
-          <div className="af-glass-card p-4">
-            <div className="text-xs font-bold tracking-widest uppercase mb-3" style={{ color: '#7688a6' }}>
-              Knowledge Categories
-            </div>
-            <div className="space-y-2">
-              {categories.map(cat => (
-                <div key={cat.label}>
-                  <div className="flex justify-between mb-1">
-                    <span className="text-xs" style={{ color: '#8ba8cc' }}>{cat.label}</span>
-                    <span className="text-xs font-mono" style={{ color: '#00d4ff' }}>
-                      {cat.count.toLocaleString()} ({cat.pct}%)
-                    </span>
-                  </div>
-                  <div className="af-progress-bar">
-                    <div
-                      className="af-progress-fill"
-                      style={{
-                        width: `${cat.pct}%`,
-                        background: `hsl(${200 + cat.pct * 3}, 80%, 55%)`,
-                      }}
-                    />
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          {/* Recently added */}
-          <div className="af-glass-card p-4">
-            <div className="text-xs font-bold tracking-widest uppercase mb-3" style={{ color: '#7688a6' }}>
-              Recently Indexed
-            </div>
-            <div className="space-y-2">
-              {[
-                { title: 'AIAA-2026-1842', topic: 'Scramjet inlet unstart prediction via ML', time: '2h ago' },
-                { title: 'NASA-TM-2026-215', topic: 'Hypersonic boundary layer transition', time: '4h ago' },
-                { title: 'MIL-SPEC-8785', topic: 'Flying qualities requirements update', time: '1d ago' },
-                { title: 'AIAA-2026-0341', topic: 'Aerospike nozzle altitude compensation', time: '2d ago' },
-              ].map((item) => (
-                <div key={item.title} className="p-2 rounded text-xs cursor-pointer"
-                  style={{ background: 'rgba(0,0,0,0.2)', border: '1px solid rgba(0,212,255,0.05)' }}
-                  onMouseEnter={e => (e.currentTarget.style.background = 'rgba(0,212,255,0.04)')}
-                  onMouseLeave={e => (e.currentTarget.style.background = 'rgba(0,0,0,0.2)')}
-                >
-                  <div className="font-semibold font-mono" style={{ color: '#ff6b2b' }}>{item.title}</div>
-                  <div style={{ color: '#8ba8cc' }}>{item.topic}</div>
-                  <div style={{ color: '#7688a6', fontSize: '10px' }}>{item.time}</div>
-                </div>
-              ))}
-            </div>
+          <div className="af-glass-card p-4 text-xs" style={{ color: '#ffaa00' }}>
+            <div className="font-bold tracking-widest uppercase mb-2">Corpus / index status</div>
+            No live index is connected. Sample map labels, paper identifiers, counts, category percentages, and timestamps are not source-verified and are not represented as retrieved results.
           </div>
         </div>
       </div>

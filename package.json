@@ -3,7 +3,7 @@
   "private": true,
   "version": "1.0.0",
   "type": "module",
-  "description": "AeroForge AI \u2014 AI-native aerospace design & simulation platform (NL \u2192 CAD \u2192 CFD \u2192 validated design)",
+  "description": "AeroForge AI — AI-native aerospace design & simulation platform (NL → CAD → CFD → validated design)",
   "engines": {
     "node": ">=20"
   },
@@ -21,7 +21,8 @@
     "test:inlet": "vitest run src/lib/inlet.golden.test.ts",
     "policy:check": "python3 oracle/opa_eval.py --out policy/rego_results.json",
     "k8s:check": "python3 oracle/validate_k8s.py deploy/k8s/*.yaml",
-    "sign:check": "npx tsx scripts/sign-bundle.ts && python3 oracle/verify_signature.py signed_bundle.zip signed_bundle.sig.json"
+    "sign:check": "npx tsx scripts/sign-bundle.ts && python3 oracle/verify_signature.py signed_bundle.zip signed_bundle.sig.json",
+    "test:e2e": "playwright test"
   },
   "dependencies": {
     "clsx": "2.1.1",
@@ -34,6 +35,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",
+    "@playwright/test": "^1.65.2",
     "@tailwindcss/vite": "^4.3.4",
     "@types/node": "^22.19.17",
     "@types/react": "^19.2.7",

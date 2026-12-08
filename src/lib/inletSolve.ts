@@ -22,7 +22,7 @@ import {
   runEuler,
   type SolverResult,
 } from './euler2d';
-import { buildInletMesh, rampPolyline, type InletGeometry as MeshDesign } from './inletMesh';
+import { buildInletMesh, rampPolyline, type InletGeometry as MeshDesign, type InletJSpacing } from './inletMesh';
 import { inletReference, lipHeightOf, type InletDesign, type InletReference } from './inlet';
 import { atmosphereAt } from './atmosphere';
 
@@ -90,7 +90,7 @@ const DEFAULT_NY = 60;
  * browser solver ran on — otherwise "exported from the validated case" would be
  * a claim about a different geometry.
  */
-export function inletMeshFor(design: InletDesign, nx: number, ny: number) {
+export function inletMeshFor(design: InletDesign, nx: number, ny: number, jSpacing: InletJSpacing = 'cosine') {
   const meshDesign: MeshDesign = {
     rampAnglesDeg: design.rampAnglesDeg,
     rampLengthsM: design.rampLengthsM,
@@ -102,6 +102,7 @@ export function inletMeshFor(design: InletDesign, nx: number, ny: number) {
     upstreamM: 0.6,
     nx,
     ny,
+    jSpacing,
   };
   return buildInletMesh(meshDesign);
 }

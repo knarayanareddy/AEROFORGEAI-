@@ -15,6 +15,7 @@
 import type { InletDesign } from './inlet';
 import { SU2_MARKERS } from './su2Mesh';
 import type { AtmosphereState } from './atmosphere';
+import { GAMMA_AIR, R_AIR } from './obliqueShock';
 
 export interface Su2CaseInput {
   design: InletDesign;
@@ -32,7 +33,8 @@ export interface Su2CaseInput {
  */
 export function writeSu2Case(input: Su2CaseInput): string {
   const { design: d, atmosphere: atm } = input;
-  const iterations = input.iterations ?? 5000;
+  const iterations = input.iterations ?? 10000;
+  const inletVelocity = d.mach * Math.sqrt(GAMMA_AIR * R_AIR * atm.temperatureK);
 
   const lines = [
     '% ------------------------------------------------------------------',
@@ -41,8 +43,8 @@ export function writeSu2Case(input: Su2CaseInput): string {
     '% Generated from the same geometry that feeds the in-browser Euler',
     '% solver, so the two share a definition of the flow path.',
     '%',
-    '% STATUS: this file has NOT been run. SU2 is not installed in the',
-    '% environment that produced it. See docs/phase-3.md.',
+    '% STATUS: configured for a first-order SU2 run with a residual target.',
+    '% Case-file generation is not a solver or inlet-physics verdict.',
     '% ------------------------------------------------------------------',
     '',
     '% ---- Problem definition ------------------------------------------',
@@ -67,18 +69,20 @@ export function writeSu2Case(input: Su2CaseInput): string {
     '% The open top ahead of the cowl lip sees the ramp shocks pass through it,',
     '% so it is a far-field, not a wall. Tagged "far_top" by the mesh writer.',
     'MARKER_FAR= ( far_top )',
+    `% Supersonic inflow from the Phase 2 design-point state (dimensional SI).`,
+    `MARKER_SUPERSONIC_INLET= ( ${SU2_MARKERS.inlet}, ${atm.temperatureK}, ${atm.pressurePa}, ${inletVelocity}, 0.0, 0.0 )`,
+    `MARKER_SUPERSONIC_OUTLET= ( ${SU2_MARKERS.outlet} )`,
     'MARKER_PLOTTING= ( ' + SU2_MARKERS.wall + ' )',
     'MARKER_MONITORING= ( ' + SU2_MARKERS.wall + ' )',
     '',
     '% ---- Numerics ----------------------------------------------------',
-    '% AUSM+-up and CFL 6 follow the blunt-body case, which is the closest',
-    '% shipped example: supersonic Euler with strong shocks.',
+    '% A first-order AUSM+-up initialization at CFL 2 converged on the default',
+    '% mesh in the real v8.6.0 run. Higher-order refinement remains unverified.',
     'NUM_METHOD_GRAD= WEIGHTED_LEAST_SQUARES',
     'CONV_NUM_METHOD_FLOW= AUSMPLUSUP',
-    'MUSCL_FLOW= YES',
-    'SLOPE_LIMITER_FLOW= VENKATAKRISHNAN',
+    'MUSCL_FLOW= NO',
     'TIME_DISCRE_FLOW= EULER_IMPLICIT',
-    'CFL_NUMBER= 6.0',
+    'CFL_NUMBER= 2.0',
     'CFL_ADAPT= NO',
     'LINEAR_SOLVER= FGMRES',
     'LINEAR_SOLVER_PREC= LU_SGS',
@@ -107,8 +111,10 @@ export function writeSu2Case(input: Su2CaseInput): string {
 export function su2StatusNote(): string {
   return (
     'Case + mesh are generated from the live geometry and every option name is ' +
-    'checked against the SU2 v8.6.0 option registry in CI. The file has NOT been ' +
-    'executed — SU2 is not available in this environment (its release binaries ' +
-    'are served from a host this sandbox cannot reach).'
+    'checked against the SU2 v8.6.0 option registry in CI. A real first-order run ' +
+    'of the default Phase 2 inlet reached the residual target and passed restart ' +
+    'topology checks, but exploratory ramp-shock metrics missed 2%; there is no ' +
+    'inlet physics verdict. Higher-order attempts did not converge. See ' +
+    'docs/phase-5-inlet-run.md.'
   );
 }

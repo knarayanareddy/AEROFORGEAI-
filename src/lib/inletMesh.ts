@@ -29,6 +29,8 @@
 import type { MeshMetrics, NodeGrid } from './euler2d';
 import { buildMetrics } from './euler2d';
 
+export type InletJSpacing = 'cosine' | 'uniform';
+
 export interface InletGeometry {
   /** Compression ramp angles, degrees, in flow order. Cumulative turning. */
   rampAnglesDeg: number[];
@@ -57,6 +59,8 @@ export interface InletGeometry {
   upstreamM: number;
   nx: number;
   ny: number;
+  /** Wall-normal node distribution. Cosine clustering remains the default. */
+  jSpacing?: InletJSpacing;
 }
 
 export interface InletMesh {
@@ -159,14 +163,14 @@ export function buildInletMesh(g: InletGeometry): InletMesh {
   const x = new Float64Array((nx + 1) * (ny + 1));
   const y = new Float64Array((nx + 1) * (ny + 1));
 
-  // Cluster in j toward BOTH walls with a cosine distribution: the floor and the
-  // cowl/ceiling both carry shocks.
+  // Default cosine spacing clusters toward both walls; uniform spacing is
+  // available for controlled Euler convergence diagnostics.
   for (let i = 0; i <= nx; i++) {
     const xi = xStart + (xEnd - xStart) * (i / nx);
     const yb = lowerY(xi);
     const yt = Math.max(upperY(xi), yb + 1e-4);
     for (let j = 0; j <= ny; j++) {
-      const tj = 0.5 * (1 - Math.cos((Math.PI * j) / ny));
+      const tj = g.jSpacing === 'uniform' ? j / ny : 0.5 * (1 - Math.cos((Math.PI * j) / ny));
       const k = i + j * (nx + 1);
       x[k] = xi;
       y[k] = yb + (yt - yb) * tj;

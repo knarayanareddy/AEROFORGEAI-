@@ -247,16 +247,20 @@ between stages and a progress bar that moves once per stage is worse than none.
 
 Cancel is supported and is honest about its limits: in the worker the run is
 stopped between pipeline events and `terminate()` reclaims the thread; if the app
-has fallen back to inline execution (no `Worker` constructor) the solve cannot be
-interrupted mid-iteration, and the UI says exactly that instead of pretending the
-cancel worked. A cancelled run reports no result — an unconverged field is not a
-result.
+has fallen back to inline execution (for example, a restrictive CSP blocks blob
+workers) the solve cannot be interrupted mid-iteration, and the UI says exactly
+that instead of pretending the cancel worked. A cancelled run reports no result —
+an unconverged field is not a result. A runtime `worker.onerror` also falls back
+to inline execution instead of ending the run as failed; the fallback is disclosed
+in the panel.
 
 Verified by `src/workers/solver.worker.test.ts` (6 tests), which installs a fake
 `self` and drives the real handler: progress streaming, run-id tagging, result
 trimming (the panel gets a Mach array, not the padded conserved state), and the
-cancel reply. Vite emits the worker as its own chunk (`dist/solver.worker-*.js`,
-25 kB) alongside the single-file HTML.
+cancel reply. The production worker is imported with Vite's `?worker&inline`
+query, so the build emits one `dist/index.html` with no separate worker chunk.
+`e2e/worker-fallback.spec.ts` adds Playwright coverage for the production worker
+and an injected asynchronous failure; CI installs Chromium and runs those cases.
 
 **CEP bundle.** `src/lib/zip.ts` writes stored-entry ZIP archives with a fixed
 default timestamp, so identical inputs produce byte-identical archives.

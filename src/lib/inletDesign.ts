@@ -244,7 +244,7 @@ export function evaluateInletRules(analysis: InletAnalysis): InletRule[] {
     status: design.mach > 5 ? 'pass' : design.mach >= 4 ? 'warn' : 'fail',
     computed: `M∞ = ${design.mach.toFixed(2)}`,
     required: 'M∞ > 5.0 for scramjet operation',
-    standard: 'Design envelope (see design doc Part 2)',
+    standard: 'Design-document heuristic; not an external standard',
     note: 'Below M ≈ 5 the flowpath cannot self-ignite; ramjet mode takes over.',
     confidence: 1,
   });
@@ -257,7 +257,7 @@ export function evaluateInletRules(analysis: InletAnalysis): InletRule[] {
       ? `${performance.chain.steps.length} shocks, total turning ${performance.chain.totalTurnDeg.toFixed(1)}°`
       : 'shock detached',
     required: 'All ramps below θ_max',
-    standard: 'Exact θ–β–M detachment limit',
+    standard: 'Exact θ–β–M relation (physics check; not a certification standard)',
     note: performance.chain.attached
       ? 'Every ramp produces an attached oblique shock.'
       : 'At least one ramp exceeds θ_max; the shock detaches and the inlet unstart risk is high.',
@@ -276,7 +276,7 @@ export function evaluateInletRules(analysis: InletAnalysis): InletRule[] {
       ? `M_iso = ${performance.isolatorMach.toFixed(2)}`
       : '—',
     required: '2.5 ≤ M_iso ≤ 3.5 (combustor entry)',
-    standard: 'AIAA-2001-1793 (isolator L/H)',
+    standard: 'AIAA-2001-1793 cited; publication/claim mapping unverified',
     note: performance.chain.attached
       ? performance.isolatorMach > 3.5
         ? 'Flow enters the isolator too fast: insufficient compression, combustion will not hold.'
@@ -301,7 +301,7 @@ export function evaluateInletRules(analysis: InletAnalysis): InletRule[] {
       ? `π = ${performance.totalPressureRecovery.toFixed(3)}`
       : '—',
     required: 'π ≥ 0.85 (ramps only, before isolator losses)',
-    standard: 'MIL-E-5007D',
+    standard: 'MIL-E-5007D cited; applicability/threshold mapping unverified',
     note:
       'Ramp-only inviscid value. Isolator shock-train, bleed and ' +
       'shock–boundary-layer interaction will reduce this further in CFD.',
@@ -341,7 +341,7 @@ export function evaluateInletRules(analysis: InletAnalysis): InletRule[] {
     status: 'pass',
     computed: `T₀ = ${Math.round(flight.totalTemperatureK)} K at M∞ = ${design.mach.toFixed(1)}`,
     required: 'T₀ derived from ISA static temperature',
-    standard: 'Isentropic stagnation relation',
+    standard: 'Isentropic relation; computed consistency check, not certification',
     note:
       'The freestream total temperature must be computed from altitude and Mach — ' +
       'not quoted as the tropopause static temperature (216.65 K).',
@@ -354,7 +354,7 @@ export function evaluateInletRules(analysis: InletAnalysis): InletRule[] {
     status: 'unknown',
     computed: 'requires CFD',
     required: 'MFCR > 0.90',
-    standard: 'AIAA-2006-8134',
+    standard: 'AIAA-2006-8134 cited; reference/threshold unverified',
     note:
       'Capture ratio depends on the cowl shock position and viscous spillage; ' +
       'it is a CFD output, not an analytic one. Reported as unknown until the ' +
@@ -368,7 +368,7 @@ export function evaluateInletRules(analysis: InletAnalysis): InletRule[] {
     status: 'unknown',
     computed: 'requires geometry artifact',
     required: 'Dims within ±0.1 mm (per drawing)',
-    standard: 'AS9100D',
+    standard: 'AS9100D reference only; no clause audit or QMS assessment',
     note:
       'Tolerance conformance is a property of a released drawing and a measured ' +
       'part. Nothing in the demo has been measured, so this cannot pass.',

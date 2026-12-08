@@ -8,8 +8,14 @@ export type DataSource =
   | 'simulated'
   /** Must come from a solver or a measured part; nothing has run yet. */
   | 'unavailable'
-  /** Produced by a real worker (CAD kernel, solver, validator) — Phase 1+. */
-  | 'solved';
+  /** Written/prepared for an external tool but not executed by that tool. */
+  | 'scaffold'
+  /** A panel intentionally combines more than one provenance category. */
+  | 'mixed'
+  /** Output produced by an actually executed solver or geometry worker. */
+  | 'solved'
+  /** Deterministic software rule evaluation; authority of the rules is separate. */
+  | 'evaluated';
 
 interface SourceMeta {
   label: string;
@@ -22,10 +28,17 @@ interface SourceMeta {
 export const SOURCE_META: Record<DataSource, SourceMeta> = {
   solved: {
     label: 'SOLVED',
-    title: 'Produced by a real worker process. No worker exists in this build yet.',
+    title: 'Produced by an actually executed solver or geometry worker. This does not by itself establish design validation.',
     color: '#00ff88',
     background: 'rgba(0,255,136,0.08)',
     border: 'rgba(0,255,136,0.25)',
+  },
+  evaluated: {
+    label: 'EVALUATED',
+    title: 'Computed by deterministic software rules. The authority and applicability of those rules must be established separately.',
+    color: '#f0abfc',
+    background: 'rgba(232,121,249,0.08)',
+    border: 'rgba(232,121,249,0.25)',
   },
   derived: {
     label: 'DERIVED',
@@ -50,6 +63,20 @@ export const SOURCE_META: Record<DataSource, SourceMeta> = {
     color: '#8ba8cc',
     background: 'rgba(139,168,204,0.08)',
     border: 'rgba(139,168,204,0.25)',
+  },
+  scaffold: {
+    label: 'SCAFFOLD',
+    title: 'Prepared for an external tool, but not executed or validated by that tool.',
+    color: '#cbd5e1',
+    background: 'rgba(203,213,225,0.07)',
+    border: 'rgba(203,213,225,0.22)',
+  },
+  mixed: {
+    label: 'MIXED SOURCES',
+    title: 'This panel combines values with different provenance; inspect the details before relying on any one value.',
+    color: '#c4b5fd',
+    background: 'rgba(167,139,250,0.08)',
+    border: 'rgba(167,139,250,0.25)',
   },
 };
 
