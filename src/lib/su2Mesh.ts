@@ -103,8 +103,15 @@ export function writeSu2Mesh(mesh: InletMesh, opts: Su2MeshOptions = {}): string
     if (mesh.upperIsWall(i)) upperWall.push({ a: nodeId(i, ny), b: nodeId(i + 1, ny) });
   }
 
-  const inlet: Edge[] = [{ a: nodeId(0, 0), b: nodeId(0, ny) }];
-  const outlet: Edge[] = [{ a: nodeId(nx, 0), b: nodeId(nx, ny) }];
+  // Boundary markers must use the same individual edges present in the volume
+  // cells. A single edge spanning the whole side is geometrically collinear but
+  // has no matching cell face, so SU2 rejects it during boundary connectivity.
+  const inlet: Edge[] = [];
+  const outlet: Edge[] = [];
+  for (let j = 0; j < ny; j++) {
+    inlet.push({ a: nodeId(0, j + 1), b: nodeId(0, j) });
+    outlet.push({ a: nodeId(nx, j), b: nodeId(nx, j + 1) });
+  }
 
   const openTop: Edge[] = [];
   for (let i = 0; i < nx; i++) {
@@ -149,7 +156,7 @@ export function describeSu2Mesh(mesh: InletMesh) {
     quads: nx * ny,
     wallEdges,
     farTopEdges: farEdges,
-    inletEdges: 1,
-    outletEdges: 1,
+    inletEdges: ny,
+    outletEdges: ny,
   };
 }

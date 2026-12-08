@@ -35,7 +35,12 @@ for f in inlet.cfg inlet.su2; do
   [[ -f "${CASE_DIR}/${f}" ]] || { echo "MISSING ${CASE_DIR}/${f}" >&2; exit 2; }
 done
 
-"${SU2_CFD}" --version 2>/dev/null | head -1 || true
+if [[ "$SU2_CFD" == */* ]]; then
+  [[ -x "$SU2_CFD" ]] || { echo "SU2_CFD is not executable on this compute node: $SU2_CFD" >&2; exit 2; }
+else
+  command -v "$SU2_CFD" >/dev/null 2>&1 || { echo "SU2_CFD is not on PATH on this compute node: $SU2_CFD" >&2; exit 2; }
+fi
+"${SU2_CFD}" --help 2>&1 | head -1 || true
 
 # SU2 writes into its working directory; run inside a per-job scratch directory
 # so two jobs on the same node cannot collide on history.csv.

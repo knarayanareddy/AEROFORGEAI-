@@ -330,7 +330,9 @@ generated per run. Full record in [`phase-1-slice.md`](./phase-1-slice.md).
 
 ### Phase 2 — inlet with cowl and isolator
 
-**Outcome: ramp shocks validated, isolator explicitly out of scope.**
+**Phase 2 acceptance scope: ramp shocks only; isolator physics not validated.**
+A separate SU2 SST RANS isolator scaffold has since been started, but only a
+short startup smoke run has been executed; it is not part of the Phase 2 result.
 
 The first ramp shock is recovered from the CFD field at **15.910° against 15.852°
 of oblique-shock theory (+0.36 %)** and **2.469 against 2.4666 on p₂/p₁
@@ -346,20 +348,21 @@ is the trigger for the SU2 sidecar in Phase 3.
 
 ### Phase 3 — SU2 sidecar
 
-**Outcome: inputs built and validated against SU2 v8.6.0's own source; no SU2
-solution exists.**
+**Outcome: the real SU2 v8.6.0 structured-wedge benchmark passes; the default
+Phase 2 inlet also has a residual-converged first-order run and verified restart
+topology, but exploratory shock metrics miss the 2% target and higher-order
+runs have not converged.**
 
-SU2's prebuilt binaries are served from `objects.githubusercontent.com`, which this
-environment cannot reach, and there is no PyPI distribution. Rather than write an
-adapter that shells out to a solver that is not there, this phase delivers what can
-actually be verified: a case and mesh writer whose 33 config keys are checked
-against the 770-option registry mined from the SU2 v8.6.0 source, with the schema
-re-extracted and diffed in CI, and a mesh whose quad ordering is asserted against
-`CQuadrilateral::Change_Orientation()`.
+The v8.6.0 source archive was fetched through codeload and built serially because
+prebuilt assets redirect to a host this environment cannot reach. The reproducible
+wedge harness validates actual convergence output, restart point ordering and quad
+topology, then grades both shock metrics against exact theory (within 2%). Inlet
+BCs and boundary-face segmentation are repaired; remaining work is higher-order
+convergence and inlet-specific grading.
 
-Every artifact says it has not been run, in the file, in the manifest and in the UI.
-Full record, including the precise verification-status table and what it would take
-to close the gap, in [`phase-3.md`](./phase-3.md).
+Full evidence is in [`phase-3.md`](./phase-3.md),
+[`phase-5-real-wedge-run.md`](./phase-5-real-wedge-run.md) and
+[`phase-5-inlet-run.md`](./phase-5-inlet-run.md).
 
 The isolator itself is still unmodelled. A shock train needs RANS, a wall-resolved
 mesh and a back-pressure outlet — a different problem, not a config change.
@@ -383,27 +386,23 @@ nothing has been applied to a cluster, there is no key management or session
 management, and none of it constitutes a security review. Full record in
 [`phase-4.md`](./phase-4.md).
 
-### Phase 5 — Integration (scaffolded, not executed)
+### Phase 5 — Integration
 
-The two unbacked rows in the roadmap are "no SU2 solution" and "Slurm has no
-cluster". Both now have infrastructure and neither is closed.
+**Outcome: the structured wedge's real SU2 8.6.0 run, actual output parser,
+restart topology verification and shock grading have passed. The Phase 2 inlet
+run and Slurm execution remain open.**
 
-**What exists:** parsers for `history.csv` and `restart.csv` whose format rules
-each cite a v8.6.0 source line; a run harness that checks the SU2 version,
-generates the case, runs it and asserts the artefacts; a grading script that
-cross-checks the restart's pressure against the conservative state and prints
-the exact answer key; a Slurm batch script and submit wrapper.
+**What exists:** parsers for actual `history.csv` and `restart.csv`; a wedge-case
+builder and runner; checks matching restart coordinates to source mesh point IDs
+and validating every structured quadrilateral; shock angle and pressure-ratio
+gates against exact theory; plus the still-unsubmitted Slurm scripts.
 
-**What does not exist:** an executed run. The parsers are tested against
-hand-written fixtures that are labelled SYNTHETIC in the filename, in the file's
-first line, in the README and in the script's banner. CI asserts that banner is
-present and that the script never reports PASS on synthetic input.
-
-The outstanding work is enumerated with a tick-box checklist in
-[`phase-5-integration.md`](./phase-5-integration.md) §7. The one genuinely
-unwritten piece is the shock extraction — the SU2 restart is a flat point list
-while `extractWedgeShock` expects a structured grid — and §4 states why that was
-not guessed at.
+Synthetic parser fixtures remain visibly labelled and are not claimed as solver
+output. CI's opt-in test can parse a real run directory, while normal CI does not
+compile SU2. The wedge measurements and reproducibility instructions are in
+[`phase-5-real-wedge-run.md`](./phase-5-real-wedge-run.md). The unresolved items
+are explicit in [`phase-5-integration.md`](./phase-5-integration.md): repair the
+Phase 2 inlet boundary config, run that case, and submit only on a real cluster.
 
 ### Closing note
 

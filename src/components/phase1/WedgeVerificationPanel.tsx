@@ -193,6 +193,15 @@ export const WedgeVerificationPanel: React.FC = () => {
             </div>
           </>
         )}
+        {error && mode === 'inline' && status !== 'failed' && (
+          <p
+            role="status"
+            className="mt-2 rounded-md border px-3 py-2 text-xs"
+            style={{ color: '#ffd27a', borderColor: 'rgba(255,170,0,0.3)', background: 'rgba(255,170,0,0.06)' }}
+          >
+            Worker fallback: {error}
+          </p>
+        )}
       </div>
 
       {/* Verdict */}
@@ -310,11 +319,15 @@ export const WedgeVerificationPanel: React.FC = () => {
               <span className="text-xs font-semibold" style={{ color: '#7688a6', fontSize: 10 }}>
                 P3 · SU2 SIDECAR INPUTS
               </span>
+              <ProvenanceChip
+                source="scaffold"
+                detail="A default first-order SU2 run reached the residual target and matched restart topology, but exploratory ramp-shock metrics missed 2%; this browser-session download has no attached result artifact."
+              />
               <span
                 className="px-1.5 py-0.5 rounded"
                 style={{ background: 'rgba(255,170,0,0.12)', border: '1px solid rgba(255,170,0,0.3)', color: '#ffaa00', fontSize: 9 }}
               >
-                NOT RUN
+                NOT VALIDATED
               </span>
             </div>
             <div className="flex gap-2">
@@ -414,12 +427,12 @@ export const WedgeVerificationPanel: React.FC = () => {
         <div className="flex items-center gap-2">
           <AlertTriangle size={12} style={{ color: '#ffaa00' }} />
           <span className="text-xs font-semibold" style={{ color: '#ffd27a', fontSize: 10 }}>
-            P3 SU2 SIDECAR — NOT RUN
+            P3 SU2 SIDECAR — NOT VALIDATED
           </span>
         </div>
         <p className="mt-1" style={{ color: '#7688a6', fontSize: 10, lineHeight: 1.45 }}>
-          {su2StatusNote()} The case file&apos;s option names are checked against the
-          SU2 v8.6.0 registry in CI, but no flow solution has been produced by SU2.
+          {su2StatusNote()} Case option names are checked against the SU2 v8.6.0
+          registry in CI; no inlet physics verdict is attached to these downloads.
         </p>
       </div>
     </div>

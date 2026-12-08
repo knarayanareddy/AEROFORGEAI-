@@ -1,78 +1,21 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState } from 'react';
 import { motion } from 'framer-motion';
 import { CheckSquare, Shield, AlertTriangle, CheckCircle, XCircle, TrendingUp, BookOpen } from 'lucide-react';
 import { SCRAMJET_INLET_VALIDATION, SCRAMJET_INLET_PHYSICS } from '../../data/aeroforgeSimulationData';
-import { computeValidationScore } from '../../utils/design';
-import { RadarChart, Radar, PolarGrid, PolarAngleAxis, ResponsiveContainer } from 'recharts';
 
 const COMPLIANCE_MATRIX = [
-  {
-    standard: 'AIAA-2004-3351', domain: 'Hypersonic Inlets',
-    checks: ['Total pressure recovery η_p > 0.85', 'Mass flow capture ratio > 0.90', 'Shock wave alignment ±2mm'],
-    results: ['pass', 'pass', 'warn'], applicability: 'Phase 1 — CAD'
-  },
-  {
-    standard: 'MIL-E-5007D', domain: 'Propulsion Systems',
-    checks: ['Inlet pressure recovery', 'Distortion index DC60 < 0.45', 'Stability margin > 15%'],
-    results: ['pass', 'pass', 'pass'], applicability: 'Phase 1 + 2'
-  },
-  {
-    standard: 'AMS 4928', domain: 'Ti-6Al-4V Material',
-    checks: ['Chemical composition', 'Tensile strength > 895 MPa', 'Operating temp < 1750K'],
-    results: ['pass', 'pass', 'pass'], applicability: 'Phase 1'
-  },
-  {
-    standard: 'AS9100D', domain: 'Aerospace Manufacturing',
-    checks: ['Design traceability', 'Tolerance documentation', 'Configuration management'],
-    results: ['pass', 'pass', 'pass'], applicability: 'Export'
-  },
-  {
-    standard: 'NASA-CR-195446', domain: 'CFD Validation',
-    checks: ['Grid independence study', 'Turbulence model sensitivity', 'Experimental correlation ±5%'],
-    results: ['pass', 'pass', 'warn'], applicability: 'Phase 2'
-  },
-];
-
-const RADAR_DATA = [
-  { subject: 'Aerodynamics', score: 92, fullMark: 100 },
-  { subject: 'Structural', score: 87, fullMark: 100 },
-  { subject: 'Thermal', score: 94, fullMark: 100 },
-  { subject: 'Manufacturing', score: 98, fullMark: 100 },
-  { subject: 'Safety', score: 89, fullMark: 100 },
-  { subject: 'Compliance', score: 96, fullMark: 100 },
+  { standard: 'AIAA-2004-3351', domain: 'Hypersonic inlets', checks: ['Pressure recovery', 'Mass-flow capture', 'Shock alignment'], applicability: 'Clause mapping not audited' },
+  { standard: 'MIL-E-5007D', domain: 'Propulsion systems', checks: ['Pressure recovery', 'Distortion', 'Stability margin'], applicability: 'Applicability not established' },
+  { standard: 'AMS 4928', domain: 'Ti-6Al-4V material', checks: ['Composition', 'Tensile properties', 'Temperature limits'], applicability: 'Material certificate not checked' },
+  { standard: 'AS9100D', domain: 'Quality management', checks: ['Traceability', 'Tolerance records', 'Configuration control'], applicability: 'No QMS audit performed' },
+  { standard: 'NASA-CR-195446', domain: 'CFD validation reference', checks: ['Grid study', 'Model sensitivity', 'Experimental correlation'], applicability: 'Reference suitability not audited' },
 ];
 
 const ValidationEnginePanel: React.FC = () => {
   const [activeStandard, setActiveStandard] = useState(0);
-  const [runningCheck, setRunningCheck] = useState(false);
-  const [checkResults, setCheckResults] = useState<Record<string, 'pass' | 'warn' | 'fail' | 'pending'>>({});
-  const timersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
-
-  // Clear any pending validation timers on unmount.
-  useEffect(() => () => {
-    timersRef.current.forEach(clearTimeout);
-  }, []);
-
-  const handleRunValidation = () => {
-    if (runningCheck) return;
-    setRunningCheck(true);
-    const results: Record<string, 'pass' | 'warn' | 'fail' | 'pending'> = {};
-    SCRAMJET_INLET_VALIDATION.forEach(v => { results[v.id] = 'pending'; });
-    setCheckResults(results);
-
-    SCRAMJET_INLET_VALIDATION.forEach((v, i) => {
-      const id = setTimeout(() => {
-        setCheckResults(prev => ({ ...prev, [v.id]: v.status }));
-        if (i === SCRAMJET_INLET_VALIDATION.length - 1) setRunningCheck(false);
-      }, (i + 1) * 300);
-      timersRef.current.push(id);
-    });
-  };
-
   const passCount = SCRAMJET_INLET_VALIDATION.filter(v => v.status === 'pass').length;
   const warnCount = SCRAMJET_INLET_VALIDATION.filter(v => v.status === 'warn').length;
   const failCount = SCRAMJET_INLET_VALIDATION.filter(v => v.status === 'fail').length;
-  const overallScore = computeValidationScore(SCRAMJET_INLET_VALIDATION);
 
   return (
     <div className="space-y-4">
@@ -81,28 +24,17 @@ const ValidationEnginePanel: React.FC = () => {
         <div>
           <h2 className="text-lg font-bold af-gradient-text">Validation & Constraint Engine</h2>
           <p className="text-xs" style={{ color: '#7688a6' }}>
-            Physics constraints · AIAA standards · MIL-SPEC compliance · AS9100D · FAA/EASA
+            Derived design screens · standards references are unverified; no compliance assessment
           </p>
         </div>
-        <button
-          onClick={handleRunValidation}
-          disabled={runningCheck}
-          className="af-btn-primary flex items-center gap-2"
-        >
+        <div className="flex items-center gap-2 rounded-lg px-3 py-2 text-xs" style={{ color: '#ffaa00', background: 'rgba(255,170,0,0.08)' }}>
           <Shield size={14} />
-          {runningCheck ? 'Running...' : 'Run Full Validation'}
-        </button>
+          Heuristic screen only — not certified or standards-compliant
+        </div>
       </div>
 
-      {/* Score Row */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-        <div className="af-glass-card p-4 text-center" style={{ border: '1px solid rgba(0,255,136,0.2)' }}>
-          <div className="text-2xl font-bold" style={{ color: '#00ff88' }}>{overallScore}%</div>
-          <div className="text-xs mt-1" style={{ color: '#7688a6' }}>Overall Score</div>
-          <div className="af-progress-bar mt-2">
-            <div className="af-progress-fill" style={{ width: `${overallScore}%`, background: '#00ff88' }} />
-          </div>
-        </div>
+      {/* Transparent counts of deterministic prototype screens, not a score. */}
+      <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
         <div className="af-glass-card p-4 text-center" style={{ border: '1px solid rgba(0,255,136,0.15)' }}>
           <div className="text-2xl font-bold" style={{ color: '#00ff88' }}>{passCount}</div>
           <div className="text-xs mt-1" style={{ color: '#7688a6' }}>Checks PASS</div>
@@ -133,11 +65,11 @@ const ValidationEnginePanel: React.FC = () => {
           <div className="af-glass-card p-4">
             <div className="flex items-center gap-2 mb-3">
               <CheckSquare size={14} style={{ color: '#00d4ff' }} />
-              <span className="text-sm font-semibold" style={{ color: '#e8f4ff' }}>Validation Checks — Scramjet Inlet M5.5</span>
+              <span className="text-sm font-semibold" style={{ color: '#e8f4ff' }}>Derived design screens — Scramjet inlet</span>
             </div>
             <div className="space-y-2">
               {SCRAMJET_INLET_VALIDATION.map((v, i) => {
-                const status = checkResults[v.id] ?? v.status;
+                const status = v.status;
                 const colors = { pass: '#00ff88', warn: '#ffaa00', fail: '#ff3b5c', pending: '#7688a6' };
                 const color = colors[status];
                 return (
@@ -169,11 +101,9 @@ const ValidationEnginePanel: React.FC = () => {
                           <span style={{ color }}>{v.computed}</span></span>
                         <span><span style={{ color: '#7688a6' }}>Required: </span>
                           <span style={{ color: '#8ba8cc' }}>{v.required}</span></span>
-                        <span><span style={{ color: '#7688a6' }}>Conf: </span>
-                          <span style={{ color }}>{(v.confidence * 100).toFixed(0)}%</span></span>
                       </div>
                       <div className="text-xs mt-1 font-mono" style={{ color: '#9f5ffb' }}>
-                        Standard: {v.standard}
+                        Reference label only · clause mapping not audited: {v.standard}
                       </div>
                     </div>
                   </motion.div>
@@ -215,81 +145,48 @@ const ValidationEnginePanel: React.FC = () => {
           </div>
         </div>
 
-        {/* Right: Radar + Compliance */}
+        {/* References only: these records are not evidence of compliance. */}
         <div className="space-y-4">
-          {/* Radar chart */}
-          <div className="af-glass-card p-4">
-            <div className="flex items-center gap-2 mb-3">
-              <Shield size={14} style={{ color: '#9f5ffb' }} />
-              <span className="text-sm font-semibold" style={{ color: '#e8f4ff' }}>Domain Compliance Radar</span>
-            </div>
-            <ResponsiveContainer width="100%" height={200}>
-              <RadarChart data={RADAR_DATA}>
-                <PolarGrid stroke="rgba(0,212,255,0.1)" />
-                <PolarAngleAxis
-                  dataKey="subject"
-                  tick={{ fill: '#7688a6', fontSize: 10 }}
-                />
-                <Radar
-                  name="Score"
-                  dataKey="score"
-                  stroke="#00d4ff"
-                  fill="#00d4ff"
-                  fillOpacity={0.12}
-                  strokeWidth={1.5}
-                />
-              </RadarChart>
-            </ResponsiveContainer>
-          </div>
-
-          {/* Standards compliance matrix */}
           <div className="af-glass-card p-4">
             <div className="flex items-center gap-2 mb-3">
               <BookOpen size={14} style={{ color: '#ff6b2b' }} />
-              <span className="text-sm font-semibold" style={{ color: '#e8f4ff' }}>Standards Compliance</span>
+              <span className="text-sm font-semibold" style={{ color: '#e8f4ff' }}>Standards references · unverified</span>
             </div>
+            <p className="text-xs mb-3" style={{ color: '#ffaa00' }}>
+              No clause-by-clause traceability or compliance assessment has been performed. These labels are references only; all checks below are unverified.
+            </p>
             <div className="space-y-1.5">
-              {COMPLIANCE_MATRIX.map((std, i) => {
-                const allPass = std.results.every(r => r === 'pass');
-                const hasWarn = std.results.some(r => r === 'warn');
-                const overallSt = allPass ? 'pass' : hasWarn ? 'warn' : 'fail';
-                return (
-                  <button
-                    key={std.standard}
-                    onClick={() => setActiveStandard(i)}
-                    className="w-full flex items-center justify-between p-2.5 rounded-lg text-left transition-all"
-                    style={{
-                      background: activeStandard === i ? `${overallSt === 'pass' ? 'rgba(0,255,136,0.08)' : 'rgba(255,170,0,0.08)'}` : 'rgba(0,0,0,0.2)',
-                      border: `1px solid ${activeStandard === i ? (overallSt === 'pass' ? 'rgba(0,255,136,0.2)' : 'rgba(255,170,0,0.2)') : 'rgba(0,212,255,0.05)'}`,
-                    }}
-                  >
-                    <div>
-                      <div className="text-xs font-mono font-semibold" style={{ color: '#00d4ff' }}>{std.standard}</div>
-                      <div className="text-xs" style={{ color: '#7688a6', fontSize: '10px' }}>{std.domain}</div>
-                    </div>
-                    <span className={`af-badge-${overallSt}`}>
-                      {std.results.filter(r => r === 'pass').length}/{std.results.length}
-                    </span>
-                  </button>
-                );
-              })}
+              {COMPLIANCE_MATRIX.map((std, i) => (
+                <button
+                  key={std.standard}
+                  onClick={() => setActiveStandard(i)}
+                  className="w-full flex items-center justify-between p-2.5 rounded-lg text-left transition-all"
+                  style={{
+                    background: activeStandard === i ? 'rgba(255,170,0,0.08)' : 'rgba(0,0,0,0.2)',
+                    border: `1px solid ${activeStandard === i ? 'rgba(255,170,0,0.2)' : 'rgba(0,212,255,0.05)'}`,
+                  }}
+                >
+                  <div>
+                    <div className="text-xs font-mono font-semibold" style={{ color: '#00d4ff' }}>{std.standard}</div>
+                    <div className="text-xs" style={{ color: '#7688a6', fontSize: '10px' }}>{std.domain}</div>
+                  </div>
+                  <span className="af-badge-warn">UNVERIFIED</span>
+                </button>
+              ))}
             </div>
 
-            {/* Detail of selected standard */}
             <div className="mt-3 p-3 rounded-lg" style={{ background: 'rgba(0,0,0,0.25)', border: '1px solid rgba(0,212,255,0.08)' }}>
               <div className="text-xs font-bold mb-2" style={{ color: '#00d4ff' }}>
                 {COMPLIANCE_MATRIX[activeStandard].standard}
               </div>
-              {COMPLIANCE_MATRIX[activeStandard].checks.map((check, i) => (
-                <div key={i} className="flex items-center gap-2 text-xs py-1">
-                  <span style={{ color: COMPLIANCE_MATRIX[activeStandard].results[i] === 'pass' ? '#00ff88' : '#ffaa00' }}>
-                    {COMPLIANCE_MATRIX[activeStandard].results[i] === 'pass' ? '✓' : '⚠'}
-                  </span>
-                  <span style={{ color: '#8ba8cc' }}>{check}</span>
+              {COMPLIANCE_MATRIX[activeStandard].checks.map((check) => (
+                <div key={check} className="flex items-center gap-2 text-xs py-1">
+                  <span style={{ color: '#ffaa00' }}>?</span>
+                  <span style={{ color: '#8ba8cc' }}>{check} — unverified</span>
                 </div>
               ))}
-              <div className="text-xs mt-2" style={{ color: '#7688a6' }}>
-                Applicability: {COMPLIANCE_MATRIX[activeStandard].applicability}
+              <div className="text-xs mt-2" style={{ color: '#ffaa00' }}>
+                {COMPLIANCE_MATRIX[activeStandard].applicability}
               </div>
             </div>
           </div>

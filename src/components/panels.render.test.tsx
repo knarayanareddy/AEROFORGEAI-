@@ -11,6 +11,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import CFDAgentPanel from '../components/cfd/CFDAgentPanel';
 import ExportHandoffPanel from '../components/export/ExportHandoffPanel';
 import CADAgentPanel from '../components/cad/CADAgentPanel';
+import KnowledgeGraphPanel from '../components/knowledge/KnowledgeGraphPanel';
 
 const strip = (h: string) => h.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
 
@@ -78,6 +79,20 @@ describe('Export panel', () => {
 
   it('does not name a model that does not exist', () => {
     expect(text).not.toContain('llama3.2');
+  });
+});
+
+describe('Knowledge panel', () => {
+  const text = strip(renderToStaticMarkup(<KnowledgeGraphPanel />));
+
+  it('does not claim live corpus counts or unverified standard values', () => {
+    expect(text).toContain('no backend');
+    expect(text).toContain('0');
+    expect(text).toContain('UNVERIFIED');
+    expect(text).not.toContain('14,820');
+    expect(text).not.toContain('38,410');
+    expect(text).not.toContain('1750K');
+    expect(text).not.toContain('0.92 (subsonic)');
   });
 });
 

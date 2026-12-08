@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { runPhase1Pipeline, type PipelineResult } from './phase1Pipeline';
 import { buildCepBundle, CEP_VERSION } from './cepBundle';
 import { buildZip, sha256Hex } from './zip';
+import { EXPORT_POLICY_NOTICE } from './exportPolicyNotice';
 
 function solve(over: Partial<Parameters<typeof runPhase1Pipeline>[0]> = {}): PipelineResult {
   const gen = runPhase1Pipeline({ mach: 5.5, altitudeM: 27_000, wedgeAngleDeg: 10, nx: 100, ny: 60, ...over });
@@ -38,13 +39,13 @@ describe('manifest integrity', () => {
       expect(hash, art.path).toBe(art.sha256);
     }
 
-    // The bundle must carry the sidecar inputs, and they must be labelled as
-    // unrun rather than presented as a SU2 result.
+    // The bundle carries case inputs; it must retain the limitation that
+    // generating/downloading them is not an inlet-physics verdict.
     const paths = b.manifest.artifacts.map((a) => a.path);
     expect(paths).toContain('su2/inlet.su2');
     expect(paths).toContain('su2/inlet.cfg');
     const cfg = b.manifest.artifacts.find((a) => a.path === 'su2/inlet.cfg')!;
-    expect(cfg.description).toMatch(/NOT been executed/);
+    expect(cfg.description).toMatch(/exploratory ramp-shock metrics missed 2%/);
   });
 
   it('reports the same verification verdict as the run', async () => {
@@ -65,6 +66,13 @@ describe('manifest integrity', () => {
   it('uses a fixed CEP version string', async () => {
     const b = await buildCepBundle({ result });
     expect(b.manifest.cep_version).toBe(CEP_VERSION);
+    expect(CEP_VERSION).toBe('1.1');
+  });
+
+  it('carries the illustrative export-policy warning in the manifest', async () => {
+    const b = await buildCepBundle({ result });
+    expect(b.manifest.export_policy_notice).toBe(EXPORT_POLICY_NOTICE);
+    expect(b.manifest.export_policy_notice).toContain('NOT LEGAL ADVICE');
   });
 });
 

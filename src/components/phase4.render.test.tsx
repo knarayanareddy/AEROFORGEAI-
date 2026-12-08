@@ -14,10 +14,11 @@ describe('Phase 4 export-control panel', () => {
     expect(text).toMatch(/exceeds its Mach limit/);
   });
 
-  it('states that the thresholds are invented', () => {
-    // The panel must not let an operator mistake this for legal advice.
+  it('places an explicit legal disclaimer next to the verdict', () => {
+    expect(text).toContain('ILLUSTRATIVE POLICY — NOT LEGAL ADVICE');
     expect(text).toMatch(/invented placeholders/);
     expect(text).toMatch(/not an export decision tool/);
+    expect(html.indexOf('EXPORT DENIED')).toBeLessThan(html.indexOf('data-testid="export-policy-notice"'));
   });
 
   it('states the audit chain limit up front', () => {

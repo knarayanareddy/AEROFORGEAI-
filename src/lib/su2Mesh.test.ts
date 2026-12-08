@@ -155,14 +155,29 @@ describe('boundary markers', () => {
     expect(farCount).toBeLessThan(2 * 20);
   });
 
-  it('has one inflow and one outflow edge', () => {
-    expect(Number(text.match(/MARKER_TAG=\s*inlet\s*\nMARKER_ELEMS=\s*(\d+)/)![1])).toBe(1);
-    expect(Number(text.match(/MARKER_TAG=\s*outlet\s*\nMARKER_ELEMS=\s*(\d+)/)![1])).toBe(1);
+  it('splits inlet and outlet into cell-matching boundary faces', () => {
+    const edges = (tag: string) => {
+      const lines = text.split('\n');
+      const marker = lines.indexOf(`MARKER_TAG= ${tag}`);
+      const count = Number(lines[marker + 1].split('=')[1]);
+      return lines.slice(marker + 2, marker + 2 + count).map((line) => line.trim().split(/\s+/).map(Number));
+    };
+    const inletEdges = edges('inlet');
+    const outletEdges = edges('outlet');
+    expect(inletEdges).toHaveLength(mesh.grid.ny);
+    expect(outletEdges).toHaveLength(mesh.grid.ny);
+    const nodeId = (i: number, j: number) => i + j * (mesh.grid.nx + 1);
+    for (let j = 0; j < mesh.grid.ny; j++) {
+      expect(inletEdges[j]).toEqual([3, nodeId(0, j + 1), nodeId(0, j)]);
+      expect(outletEdges[j]).toEqual([3, nodeId(mesh.grid.nx, j), nodeId(mesh.grid.nx, j + 1)]);
+    }
   });
 
   it('agrees with describeSu2Mesh', () => {
     const d = describeSu2Mesh(mesh);
     expect(d.points).toBe(parsed.npoin);
     expect(d.quads).toBe(parsed.nelem);
+    expect(d.inletEdges).toBe(mesh.grid.ny);
+    expect(d.outletEdges).toBe(mesh.grid.ny);
   });
 });

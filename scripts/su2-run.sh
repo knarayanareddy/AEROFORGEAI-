@@ -2,14 +2,19 @@
 #
 # Run the Phase 3 case through a real SU2_CFD binary and collect the results.
 #
-# THIS HAS NEVER BEEN EXECUTED. It is written against the v8.6.0 CLI and the
-# files the source says SU2 writes, but no SU2 binary exists in the development
-# environment and no run has been performed. Treat every line as untested until
-# docs/phase-5-integration.md §3 has been worked through.
+# The default Phase 2 inlet now runs with segmented boundary faces and explicit
+# supersonic inlet/outlet BCs. The first-order case reaches the residual target
+# and passes restart-topology checks, but no inlet shock-accuracy verdict is
+# claimed; higher-order convergence remains open. The separate wedge benchmark
+# has its own 2% physics gate in scripts/su2-wedge-run.sh.
 #
 # Usage:
 #   ./scripts/su2-run.sh --su2-bin /path/to/SU2_CFD --workdir build/su2-run
 #   ./scripts/su2-run.sh --check          # verify prerequisites only, run nothing
+#
+# Optional mesh/refinement controls passed to the builder:
+#   SU2_NX=180 SU2_NY=90 SU2_J_SPACING=uniform SU2_ITERATIONS=15000 ./scripts/su2-run.sh ...
+# Defaults remain 120×60, cosine j-spacing, and 10000 iterations.
 #
 # Exit codes: 0 ok, 2 prerequisites missing, 3 SU2 failed.
 set -euo pipefail
@@ -54,9 +59,8 @@ if [[ -z "$SU2_BIN" ]]; then
   fail=1
 else
   echo "ok       SU2_CFD: $SU2_BIN"
-  # Capture the banner: the version must be v8.6.0, because oracle/su2_schema.json
-  # was extracted from that tag and a different build may accept different keys.
-  version_line="$("$SU2_BIN" | head -3 | tr -d '\r' || true)"
+  # SU2 8.6.0 reports its banner with --help (not --version).
+  version_line="$("$SU2_BIN" --help 2>&1 | head -1 | tr -d '\r' || true)"
   echo "         $version_line"
   case "$version_line" in
     *8.6.0*) echo "ok       version matches the schema tag (v8.6.0)";;
@@ -167,5 +171,7 @@ if [[ $missing -ne 0 ]]; then
   exit 3
 fi
 
-echo "Next: npx tsx $CHECKER --workdir $WORKDIR"
-echo "That compares the run against the Phase 2/3 expectations and writes a report."
+hr
+echo "Parsing actual inlet output and verifying restart order/topology (no shock-angle verdict here)."
+npx tsx "$CHECKER" --workdir "$WORKDIR" --mesh inlet.su2 --topology-only
+echo "Phase 2 first-order solver run and topology check passed; inlet shock accuracy remains ungraded."

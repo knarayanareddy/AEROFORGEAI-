@@ -310,7 +310,7 @@ const ExportHandoffPanel: React.FC = () => {
         <div className="flex items-center gap-2 mb-4">
           <FileText size={14} style={{ color: '#ff6b2b' }} />
           <span className="text-sm font-semibold" style={{ color: '#e8f4ff' }}>Design Traceability Chain</span>
-          <span className="af-badge-warn ml-auto">AS9100D-ALIGNED TRACEABILITY · PREVIEW</span>
+          <span className="af-badge-warn ml-auto">TRACEABILITY PREVIEW · NOT AUDITED</span>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {[

@@ -50,6 +50,22 @@ describe('buildInletMesh', () => {
     for (const v of m.metrics.vol) expect(v).toBeGreaterThan(0);
   });
 
+  it('keeps cosine wall clustering as the default', () => {
+    const j = 1;
+    const k = j * (m.grid.nx + 1);
+    const expectedFraction = 0.5 * (1 - Math.cos((Math.PI * j) / m.grid.ny));
+    expect(m.grid.y[k] / m.landmarks.lipY).toBeCloseTo(expectedFraction, 12);
+  });
+
+  it('supports uniform wall-normal spacing for convergence diagnostics', () => {
+    const uniform = buildInletMesh(geo({ jSpacing: 'uniform' }));
+    for (let j = 0; j <= uniform.grid.ny; j++) {
+      const k = j * (uniform.grid.nx + 1);
+      expect(uniform.grid.y[k] / uniform.landmarks.lipY).toBeCloseTo(j / uniform.grid.ny, 12);
+    }
+    for (const volume of uniform.metrics.vol) expect(volume).toBeGreaterThan(0);
+  });
+
   it('places the floor on the ramp polyline', () => {
     const { points } = rampPolyline([7.2, 5.8], [1.2, 0.9]);
     for (const p of points) {

@@ -1,0 +1,51 @@
+# External wedge integration (local harness)
+
+This adds an executable **CadQuery → Gmsh → SU2** path for the simple 2-D verification wedge, plus mesh gates, residual summaries, hash manifests, a ZIP handoff, and an opt-in local FastAPI job API. It is new integration code; it is **not evidence that these tools have run successfully in this checkout**.
+
+## Status / evidence boundaries
+
+- CadQuery is required at **2.5.2** and Gmsh at **4.13.1**. The code rejects other versions. `requirements.lock` pins the resolved Python dependency set; the container Dockerfile pins direct Python dependencies and uses a fixed Python base tag. **The OS image and built OCI digest are not yet immutably pinned**—capture the final image digest and package inventory before calling a run reproducible.
+- The generated STEP face carries a `faces.json` sidecar with expected inlet/outlet/farfield/wall tags. Gmsh re-imports the STEP and assigns physical groups from boundary extents, not from the JSON claim.
+- The MSH 2.2 ASCII converter accepts only first-order 2-D triangles and line boundary groups. It checks marker presence, finite planar coordinates, connectivity, non-degenerate cells, a 5° minimum-angle floor, and minimum area. That is only a **basic mesh screen**, not boundary-layer adequacy or mesh independence.
+- The SU2 runner rejects a binary that does not identify as v8.6.0 and uses the repository's wedge configuration with the generated unstructured mesh. Post-processing reads the actual history and restart CSV: it summarizes residual trend and derives nodal density, pressure, speed, and Mach from conservative fields. These diagnostics are separate from physics validation. Current unstructured shock extraction is **not implemented**, so the bundle must report `physics_verification: NOT_RUN` even if SU2 exits 0 or meets a residual threshold.
+- The archive manifest records the exact files' SHA-256, tool identity, case inputs, mesh/residual gates, and explicit verification status. Mutations between manifest generation and ZIP writing fail closed.
+- Local checks can exercise MSH conversion, provenance packaging, residual summaries, and API authentication/validation without CAD/Gmsh/SU2. Run the integration contract suite with `python -m unittest discover -s integration/tests -v`.
+
+## Run the actual external pipeline
+
+This requires Linux shared libraries for OpenCascade/Gmsh (including GL libraries), the locked Python dependencies, and an **identified SU2_CFD 8.6.0 executable**. Do not substitute a solver or version silently.
+
+```bash
+python3 -m venv .venv
+.venv/bin/pip install -r integration/requirements.lock
+.venv/bin/pip install -e integration --no-deps
+SU2_BIN=/absolute/path/to/SU2_CFD \
+  integration/run_wedge_pipeline.sh --workdir build/integration-wedge
+```
+
+The pipeline keeps raw inputs and logs in its work directory and emits `aeroforge-run.zip`. It stops if CadQuery, Gmsh, SU2, expected outputs, or the density-residual history gate is malformed. **It intentionally does not issue an inlet/wedge physics PASS for an unstructured mesh.** A successful process exit is not validation. The runner expects the executable's `--help` first line to identify SU2 8.6.0.
+
+Build the CAD/Gmsh adapter image from the repository root using `integration/container/Dockerfile`. For every run record the exact OCI image digest, `pip freeze`, `dpkg-query -W`, SU2 banner/build identity, and command. Do not use floating `latest` tags. The container is not an SU2 image and not a full isolation boundary by itself.
+
+## Local API/job service
+
+The service is a single-user development harness, defaulting to loopback, with an explicit 32+ character bearer secret, strict Pydantic input schema, SQLite job/event history, one active run, SSE events, cancellation, bounded wall time/resource limits, safe fixed command invocation, and allowlisted artifact downloads. It has no browser UI connection yet, no identity provider, no per-user authorization, no remote TLS, and no production storage/retention/key management.
+
+```bash
+.venv/bin/pip install -e 'integration[test]'
+export AEROFORGE_API_TOKEN="$(python3 -c 'import secrets; print(secrets.token_urlsafe(36))')"
+export AEROFORGE_ENABLE_RUNNER=true
+export SU2_BIN=/absolute/path/to/SU2_CFD
+# Keep the server on 127.0.0.1; do not bind this harness publicly.
+.venv/bin/aeroforge-api
+```
+
+`POST /v1/jobs` accepts only wedge parameters, not a command/path or uploaded code. It returns `202` with a job id; use `GET /v1/jobs/{id}`, `GET /v1/jobs/{id}/events`, `POST /v1/jobs/{id}/cancel`, and allowlisted artifact download. The runner remains disabled by default. Remote bind requires an explicit risk acknowledgement, but **that flag does not make remote use secure or production-ready**. Do not use protected/customer/export-controlled data.
+
+## Tests
+
+```bash
+.venv/bin/python -m unittest discover -s integration/tests -v
+```
+
+The tests use hand-written MSH input and local API contract tests. They are not a substitute for executing the actual CAD/Gmsh/SU2 chain. This environment lacks SU2 and the shared graphics libraries required by the CadQuery wheels; its end-to-end run is therefore pending.

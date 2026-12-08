@@ -10,6 +10,10 @@
 // SU2 run itself can be performed by any means (CI container, laptop, cluster)
 // and only the artefacts need to come back here.
 
+import { DEFAULT_INLET, type InletDesign } from './inlet';
+import { rampPolyline } from './inletMesh';
+import { rampChain } from './obliqueShock';
+
 // ── history.csv ─────────────────────────────────────────────────────────────
 //
 // Format facts from the source:
@@ -114,7 +118,13 @@ export function convergenceSummary(history: History): {
   decadesDropped: number;
   stillDecreasing: boolean;
 } {
-  const iterCol = history.columns.find((c) => c.name.endsWith('Iter'));
+  // SU2 v8 writes Time_Iter, Outer_Iter, Inner_Iter in that order. The most
+  // useful iteration count for a steady direct solve is Inner_Iter; selecting
+  // the first suffix match reports zero even when the run completed thousands
+  // of iterations.
+  const iterCol = ['Inner_Iter', 'Outer_Iter', 'Time_Iter']
+    .map((name) => history.columns.find((c) => c.name === name))
+    .find((column) => column !== undefined);
   // The primary residual is whichever RMS column appears first; for an Euler
   // solve the order is Rho, RhoU, RhoV, [RhoW,] RhoE (CFlowCompOutput.cpp:104-112).
   const rms = history.columns.find((c) => c.name.startsWith('rms['));
@@ -137,9 +147,9 @@ export function convergenceSummary(history: History): {
     finalLog10Residual: lastLog,
     initialLog10Residual: firstLog,
     decadesDropped: firstLog - lastLog,
-    // Falling by less than 0.01 decades over the last step is a plateau.
+    // Falling by less than 1e-4 decades over the last step is effectively flat.
     // Expressed in log space this is a plain difference, not a ratio.
-    stillDecreasing: lastLog < prevLog - 0.01,
+    stillDecreasing: lastLog < prevLog - 1e-4,
   };
 }
 
@@ -291,4 +301,260 @@ export function machFromConservative(
   const v = my / rho;
   const a = Math.sqrt((gamma * pressure) / rho);
   return Math.sqrt(u * u + v * v) / a;
+}
+
+export interface StructuredShockResult {
+  betaDeg: number;
+  pressureRatio: number;
+  validSamples: number;
+}
+
+/**
+ * Extract an oblique shock from SU2's nodal restart after the caller has
+ * verified its coordinates against a structured SU2 mesh. Restart points are
+ * flat; `nx` and `ny` restore the mesh's row-major (j * (nx + 1) + i) layout.
+ */
+export function extractStructuredShock(
+  restart: Restart,
+  nx: number,
+  ny: number,
+  options: { gamma?: number; minimumX?: number; columnSkipFraction?: number } = {},
+): StructuredShockResult {
+  if (!Number.isInteger(nx) || nx < 2 || !Number.isInteger(ny) || ny < 2) {
+    throw new Error('shock extraction requires integer nx, ny >= 2');
+  }
+  if (restart.nPoints !== (nx + 1) * (ny + 1)) {
+    throw new Error(`restart has ${restart.nPoints} points; ${nx}×${ny} topology requires ${(nx + 1) * (ny + 1)}`);
+  }
+  const missing = missingEulerFields(restart);
+  if (missing.length) throw new Error(`restart lacks Euler fields: ${missing.join(', ')}`);
+  const rho = restart.byName.get('Density')!.values;
+  const mx = restart.byName.get('Momentum_x')!.values;
+  const my = restart.byName.get('Momentum_y')!.values;
+  const energy = restart.byName.get('Energy')!.values;
+  const xs = restart.byName.get('x')!.values;
+  const ys = restart.byName.get('y')!.values;
+  const gamma = options.gamma ?? 1.4;
+  const pressure = new Float64Array(restart.nPoints);
+  for (let k = 0; k < restart.nPoints; k++) {
+    pressure[k] = pressureFromConservative(rho[k], mx[k], my[k], energy[k], gamma);
+    if (!(pressure[k] > 0) || !Number.isFinite(pressure[k])) {
+      throw new Error(`non-physical pressure at restart point ${k}: ${pressure[k]}`);
+    }
+  }
+
+  const skip = Math.max(2, Math.floor(nx * (options.columnSkipFraction ?? 0.08)));
+  const minimumX = options.minimumX ?? 0.03;
+  const samples: { beta: number; ratio: number }[] = [];
+  for (let i = skip; i < nx; i++) {
+    const x = xs[i];
+    if (!(x > minimumX)) continue; // exclude the leading edge / flat plate
+    let bestJump = 1.05;
+    let bestJ = -1;
+    for (let j = 1; j < ny; j++) {
+      const below = pressure[(j - 1) * (nx + 1) + i];
+      const above = pressure[j * (nx + 1) + i];
+      const jump = Math.max(above / below, below / above);
+      if (jump > bestJump) {
+        bestJump = jump;
+        bestJ = j;
+      }
+    }
+    if (bestJ < 1) continue;
+
+    const loIndex = (bestJ - 1) * (nx + 1) + i;
+    const hiIndex = bestJ * (nx + 1) + i;
+    const pBelow = pressure[loIndex];
+    const pAbove = pressure[hiIndex];
+    // Locate the jump at the geometric-mean pressure, interpolated linearly
+    // between the two adjacent nodal samples.
+    const pCross = Math.sqrt(pBelow * pAbove);
+    const fraction = (pAbove - pBelow) !== 0 ? (pCross - pBelow) / (pAbove - pBelow) : 0.5;
+    const yShock = ys[loIndex] + fraction * (ys[hiIndex] - ys[loIndex]);
+    const beta = (Math.atan2(yShock, x) * 180) / Math.PI;
+
+    // Sample each plateau away from the smeared jump: downstream is toward the
+    // wall, upstream is above it. Clamp at the mesh bounds for tall shocks.
+    const postJ = Math.max(0, bestJ - 4);
+    const preJ = Math.min(ny, bestJ + 12);
+    const pPost = pressure[postJ * (nx + 1) + i];
+    const pPre = pressure[preJ * (nx + 1) + i];
+    const ratio = pPost / pPre;
+    if (Number.isFinite(beta) && Number.isFinite(ratio) && ratio > 0) samples.push({ beta, ratio });
+  }
+
+  if (samples.length < 5) {
+    throw new Error(`only ${samples.length} usable shock columns; at least 5 are required`);
+  }
+  const median = (values: number[]) => {
+    const sorted = [...values].sort((a, b) => a - b);
+    const middle = sorted.length >> 1;
+    return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
+  };
+  return {
+    betaDeg: median(samples.map((sample) => sample.beta)),
+    pressureRatio: median(samples.map((sample) => sample.ratio)),
+    validSamples: samples.length,
+  };
+}
+
+export interface InletRampShockMetric {
+  /** Zero-based ramp number in the inlet's compression chain. */
+  rampIndex: number;
+  /** Median extracted shock angle relative to the local upstream flow, degrees. */
+  betaDeg: number;
+  /** Median static pressure ratio across this ramp shock. */
+  pressureRatio: number;
+  /** Exact weak-shock reference values from the design's oblique-shock chain. */
+  referenceBetaDeg: number;
+  referencePressureRatio: number;
+  betaErrorPercent: number;
+  pressureRatioErrorPercent: number;
+  validSamples: number;
+}
+
+/**
+ * Exploratory two-ramp extractor for a verified body-fitted inlet restart.
+ *
+ * It samples pressure jumps over the open-flow segments between ramp corners
+ * and cowl lip. It associates them by their geometric origin and continuity of
+ * the measured ray angle, using only a broad Mach-cone-to-60-degree search
+ * range; analytic shock angles are used only for the returned comparison.
+ * Plateau probes and coarse first-order outputs still make this diagnostic,
+ * not an acceptance-grade 2% gate. Call only after mesh/restart topology is
+ * verified.
+ */
+export function extractInletRampShocks(
+  restart: Restart,
+  nx: number,
+  ny: number,
+  design: InletDesign = DEFAULT_INLET,
+  options: {
+    gamma?: number;
+    maximumRelativeAngleDeg?: number;
+    continuityToleranceDeg?: number;
+    minimumJumpRatio?: number;
+  } = {},
+): InletRampShockMetric[] {
+  if (!Number.isInteger(nx) || nx < 2 || !Number.isInteger(ny) || ny < 2) {
+    throw new Error('inlet shock extraction requires integer nx, ny >= 2');
+  }
+  if (restart.nPoints !== (nx + 1) * (ny + 1)) {
+    throw new Error(`restart has ${restart.nPoints} points; ${nx}×${ny} topology requires ${(nx + 1) * (ny + 1)}`);
+  }
+  if (design.rampAnglesDeg.length < 2 || design.rampAnglesDeg.length !== design.rampLengthsM.length) {
+    throw new Error('inlet shock extraction requires matching geometry for at least two ramps');
+  }
+  const missing = missingEulerFields(restart);
+  if (missing.length) throw new Error(`restart lacks Euler fields: ${missing.join(', ')}`);
+
+  const gamma = options.gamma ?? 1.4;
+  const maximumRelativeAngle = options.maximumRelativeAngleDeg ?? 60;
+  const continuityTolerance = options.continuityToleranceDeg ?? 8;
+  const minimumJump = options.minimumJumpRatio ?? 1.05;
+  if (!(maximumRelativeAngle > 20 && maximumRelativeAngle <= 85) || !(continuityTolerance > 0 && continuityTolerance <= 30) || !(minimumJump > 1)) {
+    throw new Error('inlet shock extraction requires maximumRelativeAngleDeg in (20,85], continuityToleranceDeg in (0,30], and minimumJumpRatio > 1');
+  }
+
+  const rho = restart.byName.get('Density')!.values;
+  const mx = restart.byName.get('Momentum_x')!.values;
+  const my = restart.byName.get('Momentum_y')!.values;
+  const energy = restart.byName.get('Energy')!.values;
+  const xs = restart.byName.get('x')!.values;
+  const ys = restart.byName.get('y')!.values;
+  const pressure = new Float64Array(restart.nPoints);
+  for (let k = 0; k < restart.nPoints; k++) {
+    pressure[k] = pressureFromConservative(rho[k], mx[k], my[k], energy[k], gamma);
+    if (!(pressure[k] > 0) || !Number.isFinite(pressure[k])) {
+      throw new Error(`non-physical pressure at restart point ${k}: ${pressure[k]}`);
+    }
+  }
+
+  const corners = rampPolyline(design.rampAnglesDeg, design.rampLengthsM).points;
+  const chain = rampChain(design.mach, design.rampAnglesDeg, gamma);
+  if (!chain.attached || chain.steps.some((step) => !(step.shock.betaDeg > 0))) {
+    throw new Error('inlet shock extraction requires attached analytic ramp shocks');
+  }
+  const cowlLipX = design.rampLengthsM[0] * 1.35;
+  const toPercent = (actual: number, reference: number) => (100 * (actual - reference)) / reference;
+  const median = (values: number[]) => {
+    const sorted = [...values].sort((a, b) => a - b);
+    const middle = sorted.length >> 1;
+    return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
+  };
+  const metrics: InletRampShockMetric[] = [];
+
+  for (let rampIndex = 0; rampIndex < 2; rampIndex++) {
+    const origin = corners[rampIndex];
+    const upstreamTurn = design.rampAnglesDeg.slice(0, rampIndex).reduce((sum, angle) => sum + angle, 0);
+    const reference = chain.steps[rampIndex].shock;
+    const xMin = origin.x + (rampIndex === 0 ? 0.12 : 0.04);
+    const xMax = rampIndex === 0 ? corners[1].x - 0.08 : cowlLipX - 0.04;
+    const angles: number[] = [];
+    const ratios: number[] = [];
+    const machAngleDeg = (Math.asin(1 / chain.steps[rampIndex].machIn) * 180) / Math.PI;
+    let previousBeta: number | null = null;
+
+    for (let i = 0; i <= nx; i++) {
+      const x = xs[i];
+      if (x < xMin || x > xMax) continue;
+      const dx = x - origin.x;
+      if (!(dx > 0)) continue;
+      let bestJump = minimumJump;
+      let bestJ = -1;
+
+      for (let j = 1; j < ny; j++) {
+        const lo = (j - 1) * (nx + 1) + i;
+        const hi = j * (nx + 1) + i;
+        const localAngle = (Math.atan2(0.5 * (ys[lo] + ys[hi]) - origin.y, dx) * 180) / Math.PI - upstreamTurn;
+        if (localAngle < machAngleDeg - 2 || localAngle > maximumRelativeAngle) continue;
+        if (previousBeta !== null && Math.abs(localAngle - previousBeta) > continuityTolerance) continue;
+        const jump = pressure[lo] > 0 ? pressure[lo] / pressure[hi] : 0;
+        if (jump > bestJump) {
+          bestJump = jump;
+          bestJ = j;
+        }
+      }
+      if (bestJ < 1) continue;
+
+      const lo = (bestJ - 1) * (nx + 1) + i;
+      const hi = bestJ * (nx + 1) + i;
+      const pBelow = pressure[lo];
+      const pAbove = pressure[hi];
+      const pCross = Math.sqrt(pBelow * pAbove);
+      const fraction = (pAbove - pBelow) !== 0 ? (pCross - pBelow) / (pAbove - pBelow) : 0.5;
+      const yShock = ys[lo] + fraction * (ys[hi] - ys[lo]);
+      const beta = (Math.atan2(yShock - origin.y, dx) * 180) / Math.PI - upstreamTurn;
+      previousBeta = beta;
+
+      // Plateau probes stay on the same vertical line. They are deliberately
+      // conservative and remain diagnostic on a coarse first-order solution.
+      const postJ = Math.max(0, bestJ - 4);
+      // The second ramp shock sits below the first shock; use a shorter
+      // upstream probe there to avoid crossing the first ramp's pressure jump.
+      const preJ = Math.min(ny, bestJ + (rampIndex === 0 ? 12 : 6));
+      const ratio = pressure[postJ * (nx + 1) + i] / pressure[preJ * (nx + 1) + i];
+      if (Number.isFinite(beta) && Number.isFinite(ratio) && ratio > 0) {
+        angles.push(beta);
+        ratios.push(ratio);
+      }
+    }
+
+    if (angles.length < 5) {
+      throw new Error(`ramp ${rampIndex + 1}: only ${angles.length} usable shock columns; at least 5 are required`);
+    }
+    const betaDeg = median(angles);
+    const pressureRatio = median(ratios);
+    metrics.push({
+      rampIndex,
+      betaDeg,
+      pressureRatio,
+      referenceBetaDeg: reference.betaDeg,
+      referencePressureRatio: reference.pressureRatio,
+      betaErrorPercent: toPercent(betaDeg, reference.betaDeg),
+      pressureRatioErrorPercent: toPercent(pressureRatio, reference.pressureRatio),
+      validSamples: angles.length,
+    });
+  }
+  return metrics;
 }

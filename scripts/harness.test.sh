@@ -34,6 +34,23 @@ if [[ -f "$TMP/nested/run/inlet.su2" ]]; then
 else
   bad "builder did not run from a nested workdir"
 fi
+
+# Mesh controls make a refinement study reproducible without changing defaults.
+mkdir -p "$TMP/refinement"
+builder_out=$(
+  cd "$TMP/refinement" &&
+  SU2_NX=18 SU2_NY=12 SU2_J_SPACING=uniform SU2_ITERATIONS=321 \
+    npx tsx "$REPO_ROOT/scripts/build-su2-case.ts"
+)
+if grep -q '^NPOIN= 247$' "$TMP/refinement/inlet.su2" && \
+   grep -q '^NELEM= 216$' "$TMP/refinement/inlet.su2" && \
+   grep -q '^ITER= 321$' "$TMP/refinement/inlet.cfg" && \
+   [[ "$builder_out" == *"uniform j-spacing"* ]]; then
+  ok "builder honors explicit refinement dimensions, spacing and iteration cap"
+else
+  bad "builder ignored refinement settings"
+fi
+
 # A stub SU2 writes nothing, so the harness must exit 3 at the artefact check.
 "$REPO_ROOT/scripts/su2-run.sh" --su2-bin "$TMP/su2-ok" --workdir "$TMP/nested/run2" >/dev/null 2>&1
 check "harness exits 3 when SU2 writes no artefacts" '[[ $? -eq 3 ]]'
@@ -46,6 +63,16 @@ check "prerequisite check exits 2 without a binary" '[[ $? -eq 2 ]]'
 # Regression: Number('') === 0, so a blank Pressure parsed as a valid zero and
 # the consistency check skipped it, exiting 0 as "internally consistent".
 mkdir -p "$TMP/blank"
+cat > "$TMP/blank/tiny.su2" <<'M'
+NDIME= 2
+NPOIN= 4
+0 0
+1 0
+0 1
+1 1
+NELEM= 1
+9 0 1 3 2 0
+M
 cat > "$TMP/blank/history.csv" <<'H'
 "Inner_Iter",  "rms[Rho]"
 1, -2.5
@@ -57,7 +84,8 @@ cat > "$TMP/blank/restart.csv" <<'R'
 0, 0, 0, 4.2e-01, 4.217463692939890e+00, 0, 2.3675e+01, 
 R
 npx tsx "$REPO_ROOT/scripts/check-su2-results.ts" --workdir "$TMP/blank" \
-  --history "$TMP/blank/history.csv" --restart "$TMP/blank/restart.csv" >/dev/null 2>&1
+  --history "$TMP/blank/history.csv" --restart "$TMP/blank/restart.csv" \
+  --mesh tiny.su2 >/dev/null 2>&1
 check "blank Pressure cell is rejected (exit 1)" '[[ $? -eq 1 ]]'
 
 # ── 3. check-su2-results.ts rejects non-positive pressure ───────────────────
@@ -65,13 +93,17 @@ check "blank Pressure cell is rejected (exit 1)" '[[ $? -eq 1 ]]'
 # still exited 0. Mach is undefined there.
 mkdir -p "$TMP/diverged"
 cp "$TMP/blank/history.csv" "$TMP/diverged/"
+cp "$TMP/blank/tiny.su2" "$TMP/diverged/"
 cat > "$TMP/diverged/restart.csv" <<'R'
 "PointID","x","y","Density","Momentum_x","Momentum_y","Energy","Pressure"
-0, 0, 0, 4.2e-01, 4.217463692939890e+00, 0, 2.3675e+01, 1.0
-1, 1, 0, 4.2e-01, 4.217463692939890e+00, 0, 2.3675e+01, 0.0
+0, 0, 0, 1.0, 0, 0, 2.5, 1.0
+1, 1, 0, 1.0, 0, 0, 2.5, 0.0
+2, 0, 1, 1.0, 0, 0, 2.5, 1.0
+3, 1, 1, 1.0, 0, 0, 2.5, 1.0
 R
 out=$(npx tsx "$REPO_ROOT/scripts/check-su2-results.ts" --workdir "$TMP/diverged" \
-  --history "$TMP/diverged/history.csv" --restart "$TMP/diverged/restart.csv" 2>&1)
+  --history "$TMP/diverged/history.csv" --restart "$TMP/diverged/restart.csv" \
+  --mesh tiny.su2 --topology-only 2>&1)
 rc=$?
 # Compare the captured rc directly, not $? inside eval: after an assignment $?
 # is the assignment's status, so `[[ $? -eq 1 ]]` would test the wrong thing.

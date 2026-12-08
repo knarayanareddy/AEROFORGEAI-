@@ -1,83 +1,74 @@
 # AeroForge AI
 
-**AI-Native Aerospace Design & Simulation Platform** — Natural Language → CAD → CFD → Validated Aerospace Design.
+AeroForge is a static React/TypeScript engineering cockpit with a tested analytical core and an in-browser 2-D Euler wedge solver. It is **not yet** a connected CAD/CFD platform: the app has no application API, persistent job service, production CAD kernel, external CFD runtime, or connected LLM/retrieval backend.
 
-A multi-agent, tool-agnostic front-end demo (React + Vite + Tailwind) for an aerospace
-CAD/CFD platform: intent parsing, parametric geometry, CFD results, knowledge-graph RAG,
-standards validation (AIAA / MIL-SPEC / AS9100D), multi-objective optimization, and
-export/handoff (STEP, IGES, STL, OpenFOAM, CEP bundle) with an ITAR/EAR compliance view.
+The UI distinguishes computed values from demo content. Read [`docs/pathway-forward.md`](docs/pathway-forward.md) for the phase history, [`docs/execution-plan-from-review.md`](docs/execution-plan-from-review.md) for the execution sequence, and [`docs/integration-due-diligence.md`](docs/integration-due-diligence.md) for standards/license review status. A new local-only CadQuery/Gmsh/SU2 integration harness and FastAPI job-service scaffold live under `integration/`; they are not yet connected to the cockpit or demonstrated in a real end-to-end run.
 
-The full architecture is specified in [`completedesigndoc.md`](./completedesigndoc.md).
+## Capability status
 
-## Tech stack
+| Area | What works now | What is not established |
+| --- | --- | --- |
+| Physics | Tested oblique-shock, atmosphere and materials calculations; deterministic intent parsing; derived inlet KPIs | Not a substitute for real-gas, viscous, structural or design certification analysis |
+| CFD | Browser-based 2-D inviscid Euler solver plus real SU2 v8.6.0 wedge benchmark (both shock metrics within 2%) and a first-order Phase 2 inlet run (residual/topology passed) | Inlet shock metrics miss 2% on exploratory first-order extraction; higher-order convergence open; no RANS or validated shock-train model |
+| Geometry / CAD | Structured 2-D mesh generators and a planar STEP writer for the wedge workflow | No connected FreeCAD/CadQuery/CATIA kernel; legacy CAD panels are previews, not model generation |
+| SU2 | Real serial v8.6.0 wedge benchmark passes both 2% gates; default Phase 2 inlet has a first-order residual-converged run and verified restart topology | Inlet shock accuracy misses 2% on the exploratory first-order scan; higher-order convergence is unresolved; run outputs are external, and the app does not attach solver results |
+| Export | Wedge workflow can create a CEP ZIP with hashes and a verification report; signing/audit primitives are tested | Legacy format buttons are previews; no general STEP/IGES/STL/OpenFOAM export pipeline |
+| Compliance | Demonstration policy, conformance tests, audit-chain and signature machinery | Thresholds are illustrative placeholders; this is not legal advice, export authorization, or a security certification |
+| Knowledge / optimization / LLM | Honest demo panels and deterministic fixtures | No connected graph/retrieval service, optimizer, Ollama or remote LLM gateway |
+| Deployment | Static site build; CI checks plus deployment scaffolds | No API or CFD worker hosted by the static site; K8s/Slurm artifacts are not evidence of a production deployment |
 
-- **React 19** + **TypeScript** (strict) + **Vite 8** (single-file build via `vite-plugin-singlefile`)
-- **Tailwind CSS 4** (via `@tailwindcss/vite`)
-- **framer-motion**, **recharts**, **lucide-react**
-- **Vitest** for unit tests, **ESLint** (flat config, typescript-eslint + react-hooks) for linting
+**Provenance labels:** `DERIVED` means computed from tested relations; `SOLVED` means produced by an actually executed solver; `EVALUATED` means deterministic software rules ran, without implying their authority; `SIMULATED` means fixtures/timers; `SCAFFOLD` means prepared for an external engine but not executed by it; `UNAVAILABLE` means no defensible value exists yet; `MIXED SOURCES` indicates a panel combines categories. A valid case file is not a solver run, and convergence alone is not validation.
+
+Export-control thresholds shown in the demonstration are invented placeholders. **ILLUSTRATIVE POLICY — NOT LEGAL ADVICE.** Do not use the preview verdicts for export decisions.
 
 ## Quickstart
 
-```bash
-npm ci          # install dependencies (Node >= 20)
-npm run dev     # start the dev server (http://localhost:5173)
-```
-
-Production build (outputs a single self-contained `dist/index.html`):
+Requirements: Node.js 20 or newer.
 
 ```bash
-npm run build   # typechecks first, then bundles
-npm run preview # serve the built file
+npm ci
+npm run dev
 ```
 
-## Scripts
+Production build and preview:
 
-| Command              | What it does                                  |
-| -------------------- | --------------------------------------------- |
-| `npm run dev`        | Vite dev server (bound to all interfaces)     |
-| `npm run build`      | `tsc --noEmit` + `vite build` (single file)   |
-| `npm run preview`    | Preview the production build                  |
-| `npm run typecheck`  | TypeScript check without emitting             |
-| `npm run lint`       | ESLint over `src/` and `vite.config.ts`       |
-| `npm test`           | Run the Vitest suite once                     |
-| `npm run test:watch` | Run Vitest in watch mode                      |
-
-## Project structure
-
-```
-src/
-  App.tsx                        # app shell, boot screen, section router
-  main.tsx                       # entry point
-  index.css                      # design system (Tailwind + custom components)
-  types/aeroforge.ts             # shared domain types
-  data/aeroforgeSimulationData.ts# demo/simulation data (seeded PRNG — reproducible)
-  utils/
-    prng.ts                      # deterministic PRNG (mulberry32)
-    design.ts                    # pure helpers: library filter, validation score, durations
-    hooks.ts                     # useInterval (auto-cleanup, pauses when tab hidden)
-    *.test.ts                    # unit tests
-  components/
-    layout/    navbar + sidebar
-    dashboard/ mission control
-    cad/       CAD agent (NL intent → parametric geometry)
-    cfd/       CFD agent (convergence, Mach field, solver config)
-    geometry/  geometry engine / component library
-    knowledge/ knowledge graph (Graph RAG)
-    validation/ validation & constraint engine
-    optimization/ multi-objective optimization loop
-    export/    export & handoff (CEP manifest, ITAR/EAR)
+```bash
+npm run build
+npm run preview
 ```
 
-## Testing & quality gates
+The production build is intended to be self-contained, including its inlineable solver worker. CI's browser test checks that the build emits no separate solver-worker file and exercises both normal worker execution and fallback when a worker fails.
 
-CI (`.github/workflows/ci.yml`) runs on every push/PR: `npm ci` → typecheck → lint →
-tests → build → `npm audit --audit-level=high`.
+## Quality checks
 
-## Notes
+```bash
+npm run typecheck
+npm run lint
+npm test             # default suite; excludes the slower golden solve tests
+npm run test:golden  # wedge solver against analytic theory
+npm run test:inlet   # inlet ramp-shock checks
+npm run test:all     # includes the golden tests
+npm run test:e2e     # Playwright against the production build (Chromium required)
+npm audit --audit-level=high
+```
 
-- All "live" simulation data is generated locally with a **seeded PRNG**, so demos are
-  reproducible and tests are deterministic.
-- The UI is a front-end MVP; LLM/CAD/CFD backends (Ollama, FreeCAD, OpenFOAM) are
-  represented by simulated pipelines as described in the design doc.
-- Security/compliance: local-only LLM option (no data egress), ITAR/EAR panel in the
-  Export section. See the design doc for the full threat model.
+Optional Python integration-contract checks (Python 3.11):
+
+```bash
+python3 -m venv .venv
+.venv/bin/pip install -r integration/requirements.lock
+.venv/bin/pip install --no-deps --no-build-isolation -e integration
+.venv/bin/python -m unittest discover -s integration/tests -v
+.venv/bin/pip-audit -r integration/requirements.lock
+```
+
+CI runs typechecking, lint, the default tests, production build, dependency audits for the Node and Python locks, production-browser worker/fallback tests, physics goldens, CEP bundle verification, SU2 input/schema and synthetic-parser checks, integration contract tests, and policy/signature/Kubernetes checks. Synthetic SU2 fixtures are explicitly labeled and are not treated as evidence of a real run. The CadQuery/Gmsh/SU2 end-to-end toolchain is optional and is not claimed to have run in CI.
+
+## Repository map
+
+- `src/lib/` — physics, Euler solver, case writers, result parsing, CEP and policy logic.
+- `src/workers/` and `src/hooks/` — worker transport and wedge solve orchestration.
+- `src/components/` — cockpit panels; the per-panel provenance registry is in `src/App.tsx`.
+- `oracle/`, `policy/`, `scripts/`, `deploy/` — independent checks and external-engine/deployment scaffolding.
+- `docs/phase-*.md` — phase evidence and limitations.
+- `docs/execution-plan-from-review.md` — prioritized next work. The wedge benchmark is complete; inlet higher-order convergence and physics grading are the next external-engine gates.

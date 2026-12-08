@@ -1,13 +1,18 @@
 # Phase 3 — SU2 sidecar: what was built, and what was not
 
-**Status: case and mesh writers validated against SU2 v8.6.0's own source. No SU2
-solution exists, because SU2 could not be executed in this environment.**
+**Status: the default Phase 2 inlet has a first-order SU2 run that reached the
+residual target and passed restart-topology checks, but exploratory ramp-shock
+metrics miss the 2% criteria. Higher-order runs under the intended far-field
+setup still miss the residual gate; one all-supersonic-top sensitivity run met
+it but showed backflow and is not a valid physical-boundary result. A separate
+structured M=5.5, 10° SU2 v8.6.0 wedge benchmark passes both 2% gates. The
+standalone isolator SST RANS scaffold is experimental and unvalidated; see
+[`isolator-rans.md`](./isolator-rans.md).**
 
-> **Where this goes next:** the parsers, run harness and Slurm scripts that turn
-> a real run into a graded result are scaffolded in
-> [`phase-5-integration.md`](./phase-5-integration.md), with a tick-box
-> checklist. Nothing there has been executed either — the gap is unchanged, it
-> is just now navigable.
+> The wedge evidence is in [`phase-5-real-wedge-run.md`](./phase-5-real-wedge-run.md);
+> the inlet execution and numerical limits are in
+> [`phase-5-inlet-run.md`](./phase-5-inlet-run.md). Inlet boundary setup has been
+> repaired; inlet shock accuracy is not yet validated.
 
 That distinction is the whole of this document. The previous phases ended with a
 number that could be checked against theory. This one does not, and pretending
@@ -23,27 +28,24 @@ adequate, hand the case to SU2.* Phase 2 established exactly where it stops — 
 isolator, where a shock train needs unsteadiness, viscosity and a back-pressure
 boundary.
 
-The intended deliverable was a working SU2 run of the Phase 2 inlet, cross-checked
-against the in-browser solver on the ramp shocks. **That was not possible here.**
+The intended deliverable is a working SU2 run of the Phase 2 inlet, cross-checked
+against the in-browser solver on both ramp shocks. A first-order run now reaches
+the residual target and has verified restart order/topology, but the measured
+first-ramp values miss the 2% targets; the Phase 2 physics validation is still
+open.
 
-### Why SU2 could not be run
+### Why the inlet physics is still not verified
 
-SU2 publishes prebuilt Linux binaries as GitHub release assets. Those assets are
-served from `objects.githubusercontent.com` after a redirect:
+Prebuilt SU2 release assets are served from `objects.githubusercontent.com`, which
+is outside this sandbox's network allowlist. SU2 v8.6.0 was therefore built
+serially from its source archive, and the separate wedge benchmark passed.
 
-```
-HTTP/2 302
-location: https://objects.githubusercontent.com/github-production-release-asset-…
-```
-
-That host is outside this sandbox's network allowlist and returns connection
-failure (`curl` exit 35). Direct `curl` to the release URL, and the
-`api.github.com/repos/.../releases/assets/<id>` route with
-`Accept: application/octet-stream` (which also redirects there), both fail. There
-is no `su2` or `pysu2` distribution on PyPI.
-
-So the honest position is: **the capability is unavailable, and the work below is
-what can be delivered without pretending otherwise.**
+The initial inlet attempt exposed two input defects: missing supersonic
+inlet/outlet marker definitions and side markers spanning multiple cell faces.
+Both are now fixed, and SU2 consumes the generated mesh. First-order AUSM+-up
+reaches `rms[Rho] = -8.000826`; however, exploratory shock estimates are outside
+tolerance. Second-order AUSM+-up and HLLC trials plateaued before the residual
+target. See `docs/phase-5-inlet-run.md` for exact measurements and reproduction.
 
 ---
 
@@ -60,8 +62,9 @@ fetched. That source contains two things that are better than guesses:
 And the mesh reader source settles a question that would otherwise be a silent
 bug: `CSU2ASCIIMeshReaderFVM.cpp` shows exactly how the ASCII format is parsed.
 
-From that, this phase delivers a **validated case and mesh writer** rather than a
-run.
+From that, this phase delivers a schema-checked inlet case and mesh writer. The
+separate wedge and a first-order inlet case have both been run; the inlet run
+reached the residual target, while inlet physics accuracy remains unvalidated.
 
 ### Why key-name validation is not cosmetic
 
@@ -148,35 +151,32 @@ shocks must leave the domain.
 
 | Item | Status | Evidence |
 |---|---|---|
-| SU2 installed locally | **no** | release assets unreachable (`curl` 35), no PyPI package |
-| SU2 run of the inlet | **not done** | — |
+| SU2 binary | **built temporarily from v8.6.0 source** | serial Release binary under `/tmp`; not shipped with the repository |
+| SU2 first-order run of the inlet | **converged to residual target** | 7,420 iterations; `rms[Rho] = -8.000826`; topology checker passed |
+| Inlet shock accuracy | **not validated** | first-ramp exploratory scan: β +3.3%, p₂/p₁ −8.0%; second-order trials did not converge |
+| SU2 run of the separate wedge benchmark | **passed** | see `docs/phase-5-real-wedge-run.md`; actual restart and physics checks passed | |
 | Case option names valid | **yes** | 33/33 against the v8.6.0 registry |
 | Case enum values valid | **yes** | against 510 extracted values |
 | Schema matches SU2 source | **yes** | CI re-extracts and diffs |
 | Mesh structure valid | **yes** | NDIME/NPOIN/NELEM/NMARK, VTK type 9 |
 | Quad winding correct | **yes (by construction + test)** | ring-order adjacency, positive area |
-| Mesh is a valid SU2 mesh | **not proven** | needs SU2 to read it |
-| Solver agreement TS ↔ SU2 | **do not have** | requires both runs |
+| Inlet mesh consumed by SU2 | **yes** | SU2 read 7,200 quads after segmented side faces were added |
+| Wedge mesh consumed by SU2 | **yes** | SU2 read 20,000 quads; all volume and surface orientations were valid |
+| Solver agreement TS ↔ SU2 for inlet | **not passed** | coarse first-order scan misses the 2% gates; higher-order runs still needed |
 
-The last two rows are the gap. A file that satisfies a schema check is not the
-same as a file a solver has successfully consumed, and this document does not
-claim otherwise.
+The inlet mesh is now consumed by SU2 and its restart topology is checked. That
+proves input/output connectivity, not correct ramp-shock physics; the inlet still
+misses the documented accuracy targets.
 
 ---
 
 ## 6. What the artifacts say about themselves
 
-Every generated case file carries this in its header:
-
-```
-% STATUS: this file has NOT been run. SU2 is not installed in the
-% environment that produced it. See docs/phase-3.md.
-```
-
-and the UI shows a `NOT RUN` badge beside the download buttons **before any run**,
-not only after one. Three tests enforce this, including one that greps the case
-file for success language (`validated`, `verified`, `run successfully`) and fails
-if it appears.
+Every generated case file states that generating a config is not a solver or
+inlet-physics verdict. The UI labels its download `NOT VALIDATED`: a preliminary
+first-order default run exists and passed topology, but its exploratory shock
+metrics miss the 2% criteria, and higher-order runs did not converge. Tests keep
+that caveat visible and reject success language.
 
 The CEP bundle now carries `su2/inlet.su2` and `su2/inlet.cfg`, and the bundle
 verifier checks that the manifest description repeats the caveat. The
@@ -189,20 +189,26 @@ manifest.
 
 In order, cheapest first:
 
-1. **Run the case somewhere with network access to the SU2 binaries.** One
-   command: `SU2_CFD inlet.cfg`. Then check `history.csv` for a converged residual
-   and compare the ramp-shock angle against the 15.852° reference. If SU2 reports
-   anything unexpected, the likely first culprit is mesh validity — that is the
-   row marked "not proven" above.
-2. **Cross-check the two solvers on the same mesh.** The in-browser result is
-   β = 15.910° at 120×60. A SU2 run on `inlet.su2` should land within a few
-   tenths of a degree; a larger gap means one of the two boundary treatments is
-   wrong, and the `far_top` marker is where to look first.
-3. **Only then, the isolator.** A shock train needs `SOLVER= RANS`, a turbulence
-   model, a wall-resolved mesh (y⁺ ~ 1) and a back-pressure outlet. That is not a
-   config change; it is a different mesh and a different problem. The Phase 2
-   document explains why no amount of grid refinement in the current formulation
-   gets there.
+1. **Get a higher-order inlet solve to converge.** The segmented mesh and
+   supersonic inlet/outlet BCs now run; first-order AUSM+-up reaches the residual
+   target, while second-order AUSM+-up and HLLC have not. Investigate grid
+   clustering, flux/limiter settings and continuation without relaxing the
+   convergence gate.
+2. **Cross-check both ramp shocks on the same mesh.** The first-ramp exploratory
+   scan is β = 16.370° and p₂/p₁ = 2.269 vs exact β = 15.852° and p₂/p₁ = 2.467.
+   Those estimates are outside tolerance and not accepted. An exploratory
+   two-ramp extractor now reports both shocks using geometric bounds and angle
+   continuity, with theory used only for comparison. Calibrate its plateau probes
+   across mesh refinement, then compare both ramps against the turning chain
+   after a converged higher-order run before treating it as an acceptance gate.
+3. **Separate isolator workstream (experimental scaffold started).** A shock
+   train needs `SOLVER= RANS`, a turbulence model, a wall-resolved mesh
+   (y⁺ ~ 1), time resolution and a specified back-pressure outlet. This is a
+   different mesh and problem, not a Phase 2 setting. `docs/isolator-rans.md`
+   records the new standalone SST RANS setup and its two-time-step smoke test;
+   the back-pressure and turbulence inputs remain exploratory, no `y+` has been
+   measured, and no shock-train physics is validated. The Phase 2 inlet
+   acceptance scope remains unchanged.
 
 ---
 
@@ -211,12 +217,15 @@ In order, cheapest first:
 | File | Purpose |
 |---|---|
 | `src/lib/su2Mesh.ts` | SU2 ASCII writer; markers from the shared geometry predicates |
-| `src/lib/su2Case.ts` | v8.6 case file, with the unrun status in its header |
+| `src/lib/su2Case.ts` | v8.6 case file, with the inlet physics-verdict caveat in its header |
 | `src/lib/su2Mesh.test.ts` | 12 tests: structure, ring ordering, winding, markers |
-| `src/lib/su2Case.test.ts` | 8 tests, including "never claims to have been run" |
+| `src/lib/su2Case.test.ts` | tests assert that generated status text does not overclaim inlet physics validation |
 | `oracle/su2_schema.py` | Extracts and validates against the SU2 source registry |
 | `oracle/su2_schema.json` | 770 options, 112 maps, 510 enum values, v8.6.0 |
-| `scripts/build-su2-case.ts` | Emits the case + mesh CI validates |
+| `scripts/build-su2-case.ts` | Emits the Phase 2 inlet case + mesh CI validates |
+| `src/lib/isolatorRans.ts` | Separate isolated-duct SST RANS mesh/state/config builder |
+| `scripts/build-su2-isolator.ts` | Emits an exploratory standalone isolator case |
+| `docs/isolator-rans.md` | RANS assumptions, smoke-run evidence and validation gaps |
 | `.github/workflows/ci.yml` | `su2` job: fetch source, diff schema, validate, reject a broken case |
 
 ---
@@ -228,7 +237,11 @@ sidecar's *inputs* now exist, generated from the same geometry the browser solve
 used, with every option name checked against SU2's own source and every byte
 hashed into the CEP manifest.
 
-What does not exist is a SU2 solution. The environment cannot run SU2, and no
-amount of careful writing substitutes for that. Phase 2's β = 15.910° remains the
-only validated inlet number in this repository, and it came from the browser
-solver, not from SU2.
+A real, residual-converged first-order SU2 solution exists for the Phase 2 inlet,
+and its restart ordering/topology is checked. What is not established is inlet
+physics agreement: exploratory shock estimates miss 2%, and higher-order runs
+under the intended far-field boundary still miss the residual gate. One altered
+top-boundary sensitivity run met that gate but had backflow, so it is not an
+accepted inlet result. The separate isolator RANS case has only a short
+startup run; no shock-train result is validated. Phase 2's β = 15.910° remains a
+browser-solver result and has not been matched by an accepted SU2 inlet result.
