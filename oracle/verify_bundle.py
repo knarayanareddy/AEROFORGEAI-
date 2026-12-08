@@ -58,11 +58,11 @@ def main(path: str, expect: str = "consistent") -> int:
 
     m = json.loads(z.read("manifest.json"))
 
-    if m.get("cep_version") != "1.0":
+    if m.get("cep_version") != "1.1":
         print(f"FAIL  unexpected cep_version {m.get('cep_version')!r}")
         ok = False
     else:
-        print("ok    cep_version 1.0")
+        print("ok    cep_version 1.1")
 
     errors: list[str] = []
     for art in m.get("artifacts", []):

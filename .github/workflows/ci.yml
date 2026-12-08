@@ -199,7 +199,7 @@ jobs:
         # A validator that accepts everything is worse than none. This proves the
         # check bites before we rely on the green from the step above.
         run: |
-          sed 's/^CFL_NUMBER= 6.0/CFL_NUBMER= 6.0/' inlet.cfg > broken.cfg
+          sed 's/^CFL_NUMBER= 2.0/CFL_NUBMER= 2.0/' inlet.cfg > broken.cfg
           if python oracle/su2_schema.py broken.cfg; then
             echo "validator accepted a misspelled option - check is not working"
             exit 1
