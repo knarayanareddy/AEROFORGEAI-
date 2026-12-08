@@ -2,12 +2,16 @@
 
 **Overall status: BLOCKED.** No overall completion claim is made. WP0, WP1, WP2, WP4
 and WP5 require external dependencies this sandbox cannot supply. WP3's local
-transport milestone is implemented and tested; its production milestone is a
-separate approval gate and remains BLOCKED. WP6 is out of scope by the handoff.
+transport milestone was exercised end-to-end through the cockpit UI on loopback
+(see below); its production milestone is a separate approval gate and remains
+BLOCKED. Jobs remain `SCAFFOLD`/`NOT_RUN`. WP6 is out of scope by the handoff.
 
 This is a task-evidence record, not a physics-validation report. It records what
 was reviewed, what was implemented, what was actually executed, and which named
-dependency blocks each remaining gate.
+dependency blocks each remaining gate. WP3's local transport milestone has now
+been exercised end-to-end through the cockpit UI on a loopback-only dev
+machine; its production milestone is a separate approval gate and remains
+BLOCKED. Jobs remain `SCAFFOLD`/`NOT_RUN`. WP6 is out of scope by the handoff.
 
 ## Baseline and source state
 
@@ -49,6 +53,8 @@ dependency blocks each remaining gate.
 | Follow-up: post-SU2 pipeline smoke with synthetic mesh/restart/history | postprocess → diagnostics → artifacts chain seals a manifest whose physics gate is `NOT_RUN` and whose topology is `PASSED` on shuffled rows; full script still needs CadQuery/Gmsh/SU2 (WP0) |
 | Follow-up (same day): runner provision + real pipeline run | `integration/runner/provision.sh` provisions/re-verifies `build/runner/` (venv CadQuery 2.5.2, Gmsh 4.13.1; official SU2 v8.6.0 binary pinned by SHA-256; identity record valid JSON). `integration/run_wedge_pipeline.sh` executed CadQuery → STEP → Gmsh → SU2 against that runner: SU2 exit 0, topology PASSED (max coordinate error 0.0), residual gate NOT_PASSED (−1.336, flat from ~iteration 500), physics NOT_RUN, bundle sealed `build/integration-wedge/aeroforge-run.zip` sha256 `c1b37f887904440a2f029aabd283d426f70803fb04e46b5351566a0734a40f41`. Mesh deterministic across runs (identical msh/su2 digests). |
 | Follow-up: `gmsh_adapter` stdout hygiene | Gmsh console output no longer prepends `mesh-summary.json`; stdout is pure JSON with the Gmsh log embedded as `gmsh_log` (22 lines). `bash -n` on the pipeline and provisioning scripts pass; 43 Python tests OK. |
+| Follow-up: local API runner harness repair | Running a real job through the loopback API exposed three defects, all fixed in commit `0169476`: the locked job env fell back to system `python3` (no cadquery/gmsh) — added an operator-pinned `AEROFORGE_PYTHON` (absolute/executable validated like `SU2_BIN`, never request-controlled); `python -m aeroforge_integration.server` exited silently — added the `__main__` guard; `exec_limited` hard-failed on macOS (`RLIMIT_AS` rejected outright, `RLIMIT_NPROC` counts per-UID processes and made fork impossible — now warned-not-dropped, `RLIMIT_NPROC` Linux-only) and the sealed bundle picked up tool-state dirs (`.cache/ezdxf`, `Library/Preferences/fltk.org`) — now excluded from the manifest; 45 Python tests OK. |
+| Follow-up: WP3 local gate exercised through the cockpit UI | API server (loopback 127.0.0.1:8377, operator-held token, runner env pinned) + Vite dev proxy (bearer injected from operator env, never `VITE_*`). Browser flow: "Wedge Verification" → "Local engine job" → "Submit local job" → SSE events `1 queued / 2 running / 3 artifacts / 4 succeeded` → job `da92fe0c0f8d44c4890996250c407efd` **succeeded** (~30 s). Bundle `aeroforge-run.zip` sha256 `5fccee6416c7fce3a05631ad72dc92d36f5a5ff2aa5ef3312b6af383f48796f7` — UI "hash verified" note, sidecar and on-disk `shasum` all agree. API-level checks from the same session: unauthenticated `POST /v1/jobs` → 401; non-allowlisted artifact (`wedge.su2`) → 404; sealed manifest clean of tool-state dirs; physics `NOT_RUN`, mesh gate passed, solver exit 0. Bundle retained at `build/job-service-e2e/runs/da92fe0c0f8d44c4890996250c407efd/` (gitignored local evidence). |
 
 Environment facts observed here: at session start there was no CAD/Gmsh virtual
 environment; one was then provisioned at `build/runner/venv` (CPython 3.11.17)
@@ -71,7 +77,7 @@ repaired additively (see follow-up rows) and a clean `npm ci` verified.
 | 0 — persistent engine runner | **BLOCKED (local runner provisioned; production runner open)** | Local runner provisioned on macOS arm64: venv (CadQuery 2.5.2, Gmsh 4.13.1) + official SU2 v8.6.0 binary (x86_64 under Rosetta 2), identity record in `build/runner/runner-identity.json`, digests pinned in `integration/runner/`. **Production gate still open**: no Linux container image digest (Dockerfile uses floating tag), no OS inventory/SBOM, no non-root sandbox, no quotas, no managed artifact store. Owner: Platform/CI or HPC operator. |
 | 1 — tagged CAD → Gmsh → SU2 wedge | **PARTIAL — pipeline verified end-to-end, physics NOT_RUN** | Real run on local runner (2026-12-08, `build/integration-wedge/`): CadQuery → STEP (sha256 recorded) → Gmsh 4.13.1 → 2,776 nodes / 5,303 triangles (min angle 38.6°), all four markers, gates passed → SU2 v8.6.0 exit 0 (24 s wall). Topology verified against actual coordinates (max error 0.0, ordering not assumed). **Not converged**: density residual −1.336 after 3,000 iterations (target −8), flat from ~iteration 500. The log's "Local time stepping (steady state simulation)" confirms a steady solve, so `Outer/Time_Iter = 0` in the history is expected local-time-stepping behaviour, not a defect. Extractor refuses to issue a verdict ("multiple candidate jumps on cut: 3"). Bundle sealed with physics `NOT_RUN`. Two-grid sensitivity and extractor calibration remain open. |
 | 2 — Phase 2 inlet | **NOT_VALIDATED** | Baseline `rms[Rho] = −8.000826`, 120×60 topology only. Prior ramp errors exceed 2%, higher-order attempts did not reach −8, and the all-supersonic-top case had backflow. No frozen one-factor study, calibrated two-ramp extractor, or second grid. Depends on a real solver runner and engineering approval. |
-| 3 — cockpit: local transport | **IMPLEMENTED, NOT ACCEPTED** | Typed contract, both transports, proxy, server idempotency/replay and tests are in place. Local gate requires an actual engine job through a verified runner; jobs remain `SCAFFOLD`/`NOT_RUN`. No security posture is claimed. |
+| 3 — cockpit: local transport | **LOCAL GATE MET (loopback, dev machine only) — not production acceptance** | Typed contract, both transports, proxy, server idempotency/replay and 45 tests in place; **verified end-to-end through the cockpit UI on 2026-12-08** (see verification table follow-up row): real engine job `da92fe0c…` succeeded via the same typed contract the offline worker uses; hash-verified artifact download; allowlist enforced (404 on non-allowlisted artifact); offline worker path preserved. Jobs remain `SCAFFOLD`/`NOT_RUN`; residual/topology/physics verdicts in this panel remain NOT_RUN. No security posture is claimed beyond loopback + operator-held token. |
 | 3 — cockpit: production | **BLOCKED** | No OIDC, tenant authorization, reviewed TLS ingress, hardened rootless engine sandbox, durable encrypted artifact store, key rotation, threat-model sign-off, penetration review or operational trial. API stays loopback/local-only. |
 | 4 — isolator RANS + Slurm | **BLOCKED** | `RANS STARTUP SMOKE ONLY`, `SLURM NOT SUBMITTED`. No cluster, account, partition, site runbook, approved operating point or reference data; no scheduler client present. |
 | 5 — standards / licensing | **BLOCKED** | Standards `UNVERIFIED`, distribution/licensing `REVIEW REQUIRED`. No authorized clause-level source material, qualified engineering/quality reviewer, or counsel review. |
@@ -170,6 +176,43 @@ runner changes at execution time.
   production Linux runner; no review has been performed by a second party.
 - **Overall status: BLOCKED** (WP1 partial; production WP0 open). No
   completion or physics claim is made.
+
+## Evidence record — WP3 local transport gate, browser-verified (2026-12-08)
+
+- **State under test:** commit `0169476` (`fix(integration): repair local API
+  runner harness and seal clean bundles`) — unpushed at browser-verification
+  time; pushed together with this record.
+- **Topology:** browser → Vite dev server (127.0.0.1:5199) → same-origin `/v1`
+  proxy injects `Authorization: Bearer <operator token>` (from operator env,
+  never a `VITE_*` var; proxy fails closed without it) → loopback FastAPI job
+  service (127.0.0.1:8377, token `/tmp/aeroforge-e2e-token`, uncommitted,
+  64 hex) → `exec_limited` → `run_wedge_pipeline.sh` → runner (CadQuery
+  2.5.2 / Gmsh 4.13.1 venv, SU2 v8.6.0 binary under Rosetta 2).
+- **Browser flow observed:** "Wedge Verification" → "Local engine job · typed
+  transport · SCAFFOLD / NOT_RUN" panel → "Submit local job" → SSE `1 queued`,
+  `2 running`, `3 artifacts`, `4 succeeded` → job id
+  `da92fe0c0f8d44c4890996250c407efd`, `status: succeeded`, ~30 s wall.
+  Panel rendered `aeroforge-run.zip · sha256 5fccee6416c7… · hash verified`.
+- **Independently checked on disk/API:** sidecar and `shasum -a 256` agree on
+  `5fccee6416c7fce3a05631ad72dc92d36f5a5ff2aa5ef3312b6af383f48796f7`;
+  unauthenticated `POST /v1/jobs` → 401; `GET artifacts/wedge.su2` → 404
+  (allowlist); sealed manifest lists no `.cache/` or `Library/` entries (19
+  artifacts; fix verified in a real run, previously sealed the ezdxf/FLTK
+  tool state); physics verdict remains `NOT_RUN`, residual verdict remains
+  `NOT_PASSED` in the pipeline output; the panel carries an explicit
+  artifact-handling-only disclaimer.
+- **Not evidence of:** any production security posture, any physics validation,
+  the Linux runner, or engine-verified acceptance of the WP3 *production*
+  milestone (OIDC, TLS, tenant authz, hardened sandbox, durable store, key
+  rotation, pentest, ops trial — all still open). The pre-exclusion API job
+  `56af4fd7…` (bundle sha256 `1afcc1af…`) sealed tool-state dirs; it was
+  superseded by the exclusion fix and is not part of the evidence.
+- **Retention:** raw run retained at gitignored
+  `build/job-service-e2e/runs/da92fe0c0f8d44c4890996250c407efd/`; operator
+  logs (`api-runner.log`, `api-runner-raw.log`) are outside the sealed
+  manifest by design and are not hashed evidence.
+- **Overall: LOCAL GATE MET (loopback only).** Production WP3 remains BLOCKED.
+  No completion or physics claim is made.
 
 ## Immutable evidence record template for any future run
 
