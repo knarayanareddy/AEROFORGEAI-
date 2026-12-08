@@ -7,7 +7,12 @@ import json
 from pathlib import Path
 import zipfile
 
-EXCLUDED_PARTS = {".git", "__pycache__"}
+EXCLUDED_PARTS = {".git", "__pycache__", ".cache"}
+
+# Tool state that lands in the run directory only because the job env points
+# HOME at the workdir (ezdxf font cache, FLTK preferences). It is never run
+# evidence and must not be sealed into the bundle.
+EXCLUDED_ROOT_PARTS = {"Library"}
 
 # Server transport logs live in the run directory but are not sealed evidence:
 # the raw log is still being appended by the server while the pipeline builds
@@ -30,6 +35,9 @@ def build_manifest(workdir: Path, *, case: dict[str, object], geometry: dict[str
     records: list[dict[str, object]] = []
     for path in sorted(root.rglob("*")):
         if not path.is_file() or any(part in EXCLUDED_PARTS for part in path.parts):
+            continue
+        rel = path.resolve(strict=True).relative_to(root)
+        if rel.parts and rel.parts[0] in EXCLUDED_ROOT_PARTS:
             continue
         if path.name == "manifest.json" or path.name == "bundle.zip" or path.name in SERVER_TRANSPORT_LOGS:
             continue

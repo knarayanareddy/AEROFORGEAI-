@@ -12,6 +12,7 @@ __pycache__/
 # Local integration run inputs/outputs (retain only source and fixtures)
 /build/integration-wedge/
 /build/job-service/
+/build/job-service-e2e/
 /build/cad-test/
 /build/gmsh-test/
 playwright-report/

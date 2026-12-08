@@ -36,9 +36,22 @@ The service is a single-user development harness, defaulting to loopback, with a
 export AEROFORGE_API_TOKEN="$(python3 -c 'import secrets; print(secrets.token_urlsafe(36))')"
 export AEROFORGE_ENABLE_RUNNER=true
 export SU2_BIN=/absolute/path/to/SU2_CFD
+# Pin the pipeline's CAD/Gmsh interpreter explicitly (the server's own
+# interpreter cannot import cadquery/gmsh). Absolute path, not request input.
+export AEROFORGE_PYTHON=/absolute/path/to/runner/venv/bin/python
 # Keep the server on 127.0.0.1; do not bind this harness publicly.
 .venv/bin/aeroforge-api
 ```
+
+`python -m aeroforge_integration.server` is equivalent to `aeroforge-api`.
+
+`exec_limited` applies conservative POSIX limits around the pipeline, but it is
+not a sandbox: a platform that refuses a limit (macOS rejects `RLIMIT_AS`;
+`RLIMIT_NPROC` counts per-UID processes, so it is applied on Linux only) is
+warned about in the job log instead of being silently tolerated — check the
+`warning: could not set ...` lines in `api-runner-raw.log` before trusting a
+run's limits. Tools that write state into the run directory (ezdxf, FLTK)
+are excluded from the sealed bundle.
 
 `POST /v1/jobs` accepts only wedge parameters, not a command/path or uploaded code, and requires an `Idempotency-Key` equal to the SHA-256 of the exact request body; a replay returns the original receipt with status 200 and `Idempotency-Replayed: true`. It returns `202` with a job id; use `GET /v1/jobs/{id}`, `GET /v1/jobs/{id}/events` (resumable by query parameter or `Last-Event-ID`), `POST /v1/jobs/{id}/cancel`, and allowlisted artifact download. The runner remains disabled by default. Remote bind requires an explicit risk acknowledgement, but **that flag does not make remote use secure or production-ready**. Do not use protected/customer/export-controlled data.
 

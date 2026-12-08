@@ -186,6 +186,13 @@ def create_app(*, data_dir: Path | None = None, token: str | None = None, runner
             if not enabled or not su2_bin.is_absolute() or not su2_bin.is_file() or not os.access(su2_bin, os.X_OK):
                 store.transition(job_id, "failed", error="runner disabled or configured SU2 binary is not an executable absolute path")
                 return
+            # Optional operator-pinned Python for the pipeline steps (CAD/Gmsh).
+            # Not request-controlled: absolute path validated like SU2_BIN.
+            python_bin = os.getenv("AEROFORGE_PYTHON", "")
+            python_path = Path(python_bin) if python_bin else None
+            if python_path is not None and (not python_path.is_absolute() or not python_path.is_file() or not os.access(python_path, os.X_OK)):
+                store.transition(job_id, "failed", error="configured AEROFORGE_PYTHON is not an executable absolute path")
+                return
             env = {
                 "PATH": "/usr/local/bin:/usr/bin:/bin",
                 "HOME": str(workdir),
@@ -194,6 +201,7 @@ def create_app(*, data_dir: Path | None = None, token: str | None = None, runner
                 "PYTHONNOUSERSITE": "1",
                 "PYTHONDONTWRITEBYTECODE": "1",
                 "AEROFORGE_SU2_TIMEOUT": str(timeout_seconds),
+                "PYTHON": str(python_path) if python_path else "python3",
             }
             command = [sys.executable, "-m", "aeroforge_integration.exec_limited", "--", str(root / "integration" / "run_wedge_pipeline.sh"), "--workdir", str(workdir), "--su2-bin", str(su2_bin), "--theta-deg", str(params.theta_deg), "--mach", str(params.mach), "--target-size-m", str(params.target_mesh_size_m)]
             raw_log = workdir / "api-runner-raw.log"
@@ -363,6 +371,10 @@ def main() -> None:
         if os.getenv("AEROFORGE_ALLOW_REMOTE", "") != "I_ACCEPT_REMOTE_RISK" or len(os.getenv("AEROFORGE_API_TOKEN", "")) < 32:
             raise SystemExit("remote bind refused; keep localhost or explicitly set AEROFORGE_ALLOW_REMOTE=I_ACCEPT_REMOTE_RISK with a 32+ character token")
     uvicorn.run("aeroforge_integration.server:app", host=host, port=int(os.getenv("AEROFORGE_API_PORT", "8000")), access_log=False, server_header=False)
+
+
+if __name__ == "__main__":
+    main()
 
 
 app = create_app()

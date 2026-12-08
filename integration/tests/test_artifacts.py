@@ -29,6 +29,25 @@ class ArtifactTests(unittest.TestCase):
                 self.assertEqual(record["sha256"], manifest["artifacts"][0]["sha256"])
                 self.assertEqual(archive.read("run.log"), b"solver exited normally\n")
 
+    def test_tool_state_dirs_are_excluded_from_manifest(self):
+        # The job env points HOME at the workdir, so macOS tools (ezdxf font
+        # cache, FLTK preferences) write state there. It must not be sealed
+        # into the bundle.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "run"
+            root.mkdir()
+            (root / "run.log").write_text("solver exited normally\n")
+            cache_dir = root / ".cache" / "ezdxf"
+            cache_dir.mkdir(parents=True)
+            (cache_dir / "font_manager_cache.json").write_text("{}")
+            fltk = root / "Library" / "Preferences" / "fltk.org"
+            fltk.mkdir(parents=True)
+            (fltk / "fltk.prefs").write_text("x=y\n")
+            (root / "Library").is_dir()
+            manifest = build_manifest(root, case={}, geometry={}, mesh_gate={}, solver={})
+            paths = {record["path"] for record in manifest["artifacts"]}
+            self.assertEqual(paths, {"run.log"})
+
     def test_live_server_transport_logs_are_excluded_from_manifest(self):
         # The raw log is appended by the server while the bundle is built, so
         # hashing it would seal a hash of a moving target. Both server logs

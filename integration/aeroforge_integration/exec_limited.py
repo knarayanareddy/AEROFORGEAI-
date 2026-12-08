@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import platform
 import resource
 import sys
 
@@ -35,6 +36,22 @@ def cpu_limit_seconds() -> tuple[int, int]:
     return wall, wall + timeout
 
 
+def _try_setrlimit(name: str, limits: tuple[int, int]) -> None:
+    """Apply a limit, warning (not crashing) if the platform refuses it.
+
+    Some platforms reject RLIMIT_AS outright (macOS) or refuse to lower hard
+    limits below the current setting. A refused limit must never be reported
+    as applied: the warning goes to stderr, which the job server captures in
+    the job log, so the gap is visible in the evidence bundle.
+    """
+    if not hasattr(resource, name):
+        return
+    try:
+        resource.setrlimit(getattr(resource, name), limits)
+    except (ValueError, OSError) as exc:
+        print(f"warning: could not set {name} to {limits}: {exc}", file=sys.stderr)
+
+
 def main() -> None:
     if "--" not in sys.argv:
         raise SystemExit("usage: python -m aeroforge_integration.exec_limited -- COMMAND [ARG ...]")
@@ -42,14 +59,19 @@ def main() -> None:
     if not command or not os.path.isabs(command[0]):
         raise SystemExit("command must be an absolute executable path")
     cpu_soft, cpu_hard = cpu_limit_seconds()
-    resource.setrlimit(resource.RLIMIT_CPU, (cpu_soft, cpu_hard))
-    resource.setrlimit(resource.RLIMIT_FSIZE, (2 * 1024**3, 2 * 1024**3))
-    resource.setrlimit(resource.RLIMIT_NOFILE, (256, 256))
-    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
-    if hasattr(resource, "RLIMIT_AS"):
-        resource.setrlimit(resource.RLIMIT_AS, (8 * 1024**3, 8 * 1024**3))
-    if hasattr(resource, "RLIMIT_NPROC"):
-        resource.setrlimit(resource.RLIMIT_NPROC, (64, 64))
+    _try_setrlimit("RLIMIT_CPU", (cpu_soft, cpu_hard))
+    _try_setrlimit("RLIMIT_FSIZE", (2 * 1024**3, 2 * 1024**3))
+    _try_setrlimit("RLIMIT_NOFILE", (256, 256))
+    _try_setrlimit("RLIMIT_CORE", (0, 0))
+    _try_setrlimit("RLIMIT_AS", (8 * 1024**3, 8 * 1024**3))
+    if platform.system() == "Linux":
+        # RLIMIT_NPROC counts per-UID processes, not per-process trees, so a
+        # low cap makes fork impossible for busy users on macOS. Apply the
+        # bound only where it behaves as designed; wall-clock + killpg remain
+        # the cleanup mechanism elsewhere.
+        _try_setrlimit("RLIMIT_NPROC", (64, 64))
+    else:
+        print("warning: RLIMIT_NPROC not lowered on this platform (per-UID accounting would break fork)", file=sys.stderr)
     os.execvpe(command[0], command, os.environ.copy())
 
 

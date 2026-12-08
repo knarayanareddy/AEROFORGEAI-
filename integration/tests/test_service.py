@@ -1,6 +1,7 @@
 """Local harness contract tests: auth, typed DTO, idempotency, replay, artifacts."""
 from hashlib import sha256
 import json
+import os
 from pathlib import Path
 import tempfile
 import time
@@ -132,6 +133,38 @@ class ServiceTests(unittest.TestCase):
                 f"/v1/jobs/{job_id}/artifacts/../../etc/passwd", headers=HEADERS
             )
             self.assertIn(response.status_code, (404, 422))
+
+    def test_invalid_aeroforge_python_fails_closed_with_clear_error(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, "tool").write_text("#!/bin/sh\nexit 0\n")
+            Path(tmp, "tool").chmod(0o755)
+            fake_su2 = Path(tmp, "fake-su2")
+            fake_su2.write_text("#!/bin/sh\nexit 0\n")
+            fake_su2.chmod(0o755)
+            previous = {name: os.environ.get(name) for name in ("AEROFORGE_ENABLE_RUNNER", "SU2_BIN", "AEROFORGE_PYTHON")}
+            os.environ["SU2_BIN"] = str(fake_su2.resolve())
+            os.environ["AEROFORGE_PYTHON"] = "relative/python"
+            try:
+                app = create_app(data_dir=Path(tmp), token=TOKEN, runner_enabled=True)
+                client = TestClient(app)
+                response = submit(client)
+                self.assertEqual(response.status_code, 202)
+                job_id = response.json()["id"]
+                state = wait_for_status(client, job_id, "failed")
+                self.assertIn("AEROFORGE_PYTHON", str(state["error"]))
+                # Absolute but non-executable also fails closed.
+                os.environ["AEROFORGE_PYTHON"] = str(Path(tmp, "tool").parent / "missing-python")
+                response = submit(client, {"kind": "wedge", "theta_deg": 11})
+                self.assertEqual(response.status_code, 202)
+                job_id = response.json()["id"]
+                state = wait_for_status(client, job_id, "failed")
+                self.assertIn("AEROFORGE_PYTHON", str(state["error"]))
+            finally:
+                for name, value in previous.items():
+                    if value is None:
+                        os.environ.pop(name, None)
+                    else:
+                        os.environ[name] = value
 
     def test_cancel_and_single_runner_capacity(self):
         with tempfile.TemporaryDirectory() as tmp:
