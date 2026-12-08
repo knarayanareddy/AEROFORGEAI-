@@ -48,4 +48,4 @@ export SU2_BIN=/absolute/path/to/SU2_CFD
 .venv/bin/python -m unittest discover -s integration/tests -v
 ```
 
-The tests use hand-written MSH input and local API contract tests. They are not a substitute for executing the actual CAD/Gmsh/SU2 chain. This environment lacks SU2 and the shared graphics libraries required by the CadQuery wheels; its end-to-end run is therefore pending.
+The tests use hand-written MSH input and local API contract tests. They are not a substitute for executing the actual CAD/Gmsh/SU2 chain. In the 2026-12-08 sandbox check, CadQuery import failed because `libGL.so.1` was missing and Gmsh import failed because `libGLU.so.1` was missing. An SU2 v8.6.0 binary was available only at an ephemeral `/tmp` path and was not part of a pinned runner. The structured wedge and first-order inlet were run separately, but the CAD/Gmsh/unstructured-SU2 chain remains unexecuted.
