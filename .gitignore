@@ -33,6 +33,9 @@ google_drive/
 # Generated CI artefacts
 reference_bundle.zip
 
+# Persistent local engine runner (venv + SU2 build); rebuilt by the WP0 setup
+/build/runner/
+
 # Verifiable reference bundle, regenerable via scripts/build-reference-bundle.ts
 docs/artifacts/*
 !docs/artifacts/README.md

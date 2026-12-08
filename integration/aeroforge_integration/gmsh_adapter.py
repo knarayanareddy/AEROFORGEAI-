@@ -23,9 +23,13 @@ def mesh_step(step_path: Path, outdir: Path, *, target_size_m: float = 0.04, min
     outdir.mkdir(parents=True, exist_ok=True)
     msh_path = outdir / "wedge.msh"
     su2_path = outdir / "wedge.su2"
+    gmsh_log: list[str] = []
     gmsh.initialize()
     try:
-        gmsh.option.setNumber("General.Terminal", 1)
+        # Keep stdout pure JSON so the caller's summary file parses; console
+        # messages are captured from the logger and embedded instead.
+        gmsh.option.setNumber("General.Terminal", 0)
+        gmsh.logger.start()
         gmsh.option.setNumber("Mesh.MshFileVersion", 2.2)
         gmsh.option.setNumber("Mesh.Binary", 0)
         gmsh.option.setNumber("Mesh.ElementOrder", 1)
@@ -67,6 +71,7 @@ def mesh_step(step_path: Path, outdir: Path, *, target_size_m: float = 0.04, min
             raise RuntimeError(f"expected pinned Gmsh 4.13.1, got {gmsh.__version__}")
         gmsh.model.mesh.generate(2)
         gmsh.write(str(msh_path))
+        gmsh_log = gmsh.logger.get()
     finally:
         gmsh.finalize()
 
@@ -81,6 +86,7 @@ def mesh_step(step_path: Path, outdir: Path, *, target_size_m: float = 0.04, min
             "su2": {"path": su2_path.name, "sha256": hashlib.sha256(su2_path.read_bytes()).hexdigest()},
         },
         "target_size_m": target_size_m,
+        "gmsh_log": gmsh_log,
         "quality": gate.as_dict(),
         "passed": gate.min_angle_deg >= min_angle_deg and gate.min_area >= 1e-14,
         "limitations": ["first-order 2-D triangles; no boundary-layer inflation", "minimum-angle gate is a basic screen, not full mesh-independence evidence"],

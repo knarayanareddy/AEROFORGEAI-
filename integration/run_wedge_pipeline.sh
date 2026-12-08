@@ -26,8 +26,20 @@ while (($#)); do
     *) echo "unknown argument: $1" >&2; exit 2;;
   esac
 done
-[[ -n "$SU2_BIN" && -x "$SU2_BIN" ]] || { echo "SU2_CFD executable not found; set SU2_BIN. No solver was run." >&2; exit 2; }
-if [[ "$SU2_BIN" != /* ]]; then SU2_BIN="$(command -v "$SU2_BIN")"; fi
+[[ -n "$SU2_BIN" ]] || { echo "SU2_CFD executable not found; set SU2_BIN. No solver was run." >&2; exit 2; }
+# Absolutize relative paths against the caller's cwd: the solver is launched
+# from inside the workdir, so a relative --su2-bin would not survive the cd.
+if [[ "$SU2_BIN" != /* ]]; then
+  if [[ -f "$SU2_BIN" ]]; then
+    SU2_BIN="$(pwd)/$SU2_BIN"
+  elif command -v "$SU2_BIN" >/dev/null 2>&1; then
+    SU2_BIN="$(command -v "$SU2_BIN")"
+  else
+    echo "SU2_CFD executable not found: $SU2_BIN" >&2
+    exit 2
+  fi
+fi
+[[ -x "$SU2_BIN" ]] || { echo "SU2_CFD executable not found or not executable: $SU2_BIN" >&2; exit 2; }
 if [[ "$WORKDIR" != /* ]]; then WORKDIR="$ROOT/$WORKDIR"; fi
 mkdir -p "$WORKDIR"
 WORKDIR="$(cd "$WORKDIR" && pwd)"
@@ -42,9 +54,41 @@ echo "$banner"
 python3 "$ROOT/scripts/build-su2-wedge.py" --outdir "$WORKDIR" --mach "$MACH" --theta "$THETA"
 cp "$WORKDIR/mesh/wedge.su2" "$WORKDIR/wedge.su2"
 
+# Portable bounded wait: GNU `timeout` when available (Linux), otherwise a bash
+# watchdog with kill/term/kill escalation (macOS has no timeout by default).
+run_with_timeout() {
+  local seconds="$1"; shift
+  if command -v timeout >/dev/null 2>&1; then
+    timeout "$seconds" "$@"
+    return $?
+  fi
+  "$@" &
+  local pid=$!
+  local elapsed=0
+  while kill -0 "$pid" 2>/dev/null; do
+    sleep 1
+    elapsed=$((elapsed + 1))
+    if (( elapsed >= seconds )); then
+      kill -TERM "$pid" 2>/dev/null
+      local i=0
+      while kill -0 "$pid" 2>/dev/null && (( i < 20 )); do
+        sleep 0.5
+        i=$((i + 1))
+      done
+      kill -KILL "$pid" 2>/dev/null || true
+      wait "$pid" 2>/dev/null
+      return 124
+    fi
+  done
+  wait "$pid"
+  return $?
+}
+
 start=$(date +%s)
 rc=0
-timeout "${AEROFORGE_SU2_TIMEOUT:-1800}" "$SU2_BIN" "$WORKDIR/wedge.cfg" > "$WORKDIR/su2.stdout.log" 2>&1 || rc=$?
+# SU2 resolves MESH_FILENAME and the outputs it writes relative to its working
+# directory, so the run must happen from inside the workdir.
+( cd "$WORKDIR" && run_with_timeout "${AEROFORGE_SU2_TIMEOUT:-1800}" "$SU2_BIN" "wedge.cfg" ) > "$WORKDIR/su2.stdout.log" 2>&1 || rc=$?
 elapsed=$(( $(date +%s) - start ))
 # Record the solver's actual exit status before any fail-closed exit, so a
 # failed run still leaves an honest solver.json beside its preserved logs.
