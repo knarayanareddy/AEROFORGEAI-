@@ -149,8 +149,8 @@ jobs:
           paths = [a['path'] for a in m['artifacts']]
           assert 'su2/inlet.su2' in paths and 'su2/inlet.cfg' in paths, paths
           cfg = z.read('su2/inlet.cfg').decode()
-          assert 'has NOT been run' in cfg
-          print('bundle carries SU2 inputs and labels them unrun')
+          assert 'Case-file generation is not a solver or inlet-physics verdict.' in cfg
+          print('bundle carries SU2 inputs and labels them as not physically verified')
           PY
 
   su2:
