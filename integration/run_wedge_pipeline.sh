@@ -51,7 +51,7 @@ echo "$banner"
 
 "$PYTHON" -m aeroforge_integration.cad_adapter --outdir "$WORKDIR/cad" --theta-deg "$THETA" > "$WORKDIR/geometry-summary.json"
 "$PYTHON" -m aeroforge_integration.gmsh_adapter "$WORKDIR/cad/wedge.step" --outdir "$WORKDIR/mesh" --target-size-m "$SIZE" > "$WORKDIR/mesh-summary.json"
-python3 "$ROOT/scripts/build-su2-wedge.py" --outdir "$WORKDIR" --mach "$MACH" --theta "$THETA"
+"$PYTHON" "$ROOT/scripts/build-su2-wedge.py" --outdir "$WORKDIR" --mach "$MACH" --theta "$THETA"
 cp "$WORKDIR/mesh/wedge.su2" "$WORKDIR/wedge.su2"
 
 # Portable bounded wait: GNU `timeout` when available (Linux), otherwise a bash
@@ -139,6 +139,35 @@ data["unstructured_summary"] = json.loads(Path("$WORKDIR/unstructured-summary.js
 data["physics_verification"] = json.loads(Path("$WORKDIR/verification.json").read_text())["status"]
 p.write_text(json.dumps(data, indent=2) + "\\n")
 PY
+"$PYTHON" - <<PY
+import json
+import os
+from pathlib import Path
+import re
+identity = os.environ.get("AEROFORGE_RUNNER_IDENTITY", "UNRECORDED")
+identity_path = Path(identity)
+identity_record = None
+identity_status = "MISSING"
+if identity not in {"", "UNRECORDED"} and identity_path.is_file():
+    try:
+        parsed = json.loads(identity_path.read_text())
+        if isinstance(parsed, dict):
+            identity_record = parsed
+            identity_status = "RECORDED"
+        else:
+            identity_record = {"path": str(identity_path), "status": "MALFORMED"}
+    except (OSError, json.JSONDecodeError):
+        identity_record = {"path": str(identity_path), "status": "MALFORMED"}
+image_digest = os.environ.get("AEROFORGE_IMAGE_DIGEST", "UNRECORDED")
+image_ok = bool(re.fullmatch(r"sha256:[0-9a-f]{64}", image_digest))
+if identity_record is None:
+    identity_record = {"path": str(identity_path), "status": identity_status}
+Path("$WORKDIR/runtime-provenance.json").write_text(json.dumps({
+    "image_digest": image_digest,
+    "runner_identity": identity_record,
+    "provenance_status": "RECORDED" if identity_status == "RECORDED" and image_ok else "INCOMPLETE",
+}, indent=2) + "\\n")
+PY
 # Preserve the original generated design/mesh reports, the SU2 run products,
 # the topology/diagnostic summaries, and a hash manifest. The verification
 # record attached here is the extractor's own NOT_RUN status (uncalibrated);
@@ -147,5 +176,6 @@ PY
   --workdir "$WORKDIR" --geometry "$WORKDIR/cad/faces.json" \
   --mesh-gate "$WORKDIR/mesh/mesh-gate.json" --solver "$WORKDIR/solver.json" \
   --case "$WORKDIR/case.json" --verification "$WORKDIR/verification.json" \
+  --runtime "$WORKDIR/runtime-provenance.json" \
   --out "$WORKDIR/aeroforge-run.zip"
 echo "External solver process completed. Restart/mesh topology verified against coordinates; physics verification remains NOT_RUN (see verification.json). No physics validation verdict was produced; see solver.json and manifest.json."

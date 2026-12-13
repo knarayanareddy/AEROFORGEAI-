@@ -35,22 +35,34 @@ export function useJobSolve(transport: JobTransport, mode: TransportMode) {
   const [state, setState] = useState<JobSolveState>({ ...INITIAL, mode });
   const runIdRef = useRef(0);
   const stopRef = useRef<(() => void) | null>(null);
+  const activeJobRef = useRef<string | null>(null);
   const transportRef = useRef(transport);
   transportRef.current = transport;
 
   useEffect(() => () => {
     stopRef.current?.();
+    const activeJob = activeJobRef.current;
+    if (activeJob) void transportRef.current.cancel(activeJob);
     (transportRef.current as { dispose?: () => void }).dispose?.();
   }, []);
 
   const run = useCallback(async (request: JobRequestV1) => {
     const id = ++runIdRef.current;
-    stopRef.current?.();
-    setState({ ...INITIAL, mode, status: 'queued' });
     const active = transportRef.current;
+    stopRef.current?.();
+    const previousJob = activeJobRef.current;
+    activeJobRef.current = null;
+    if (previousJob) void active.cancel(previousJob);
+    setState({ ...INITIAL, mode, status: 'queued' });
     try {
       const receipt = await active.submit(request);
-      if (id !== runIdRef.current) return;
+      if (id !== runIdRef.current) {
+        // A submit can resolve after a newer run replaced it. Do not leave an
+        // unobserved worker/API job running in the background.
+        void active.cancel(receipt.id);
+        return;
+      }
+      activeJobRef.current = receipt.id;
       setState((s) => ({ ...s, jobId: receipt.id, status: 'queued' }));
 
       stopRef.current = active.subscribe(receipt.id, 0, (record) => {
@@ -82,6 +94,7 @@ export function useJobSolve(transport: JobTransport, mode: TransportMode) {
 
       const value = await active.result(receipt.id);
       if (id !== runIdRef.current) return;
+      activeJobRef.current = null;
       setState((s) => ({
         ...s,
         status: s.status === 'cancelled' ? 'cancelled' : 'succeeded',
@@ -89,6 +102,7 @@ export function useJobSolve(transport: JobTransport, mode: TransportMode) {
       }));
     } catch (err) {
       if (id !== runIdRef.current) return;
+      activeJobRef.current = null;
       const message = err instanceof Error ? err.message : String(err);
       setState((s) => ({ ...s, status: 'failed', error: message }));
     }

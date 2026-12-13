@@ -18,7 +18,15 @@
     /* Path mapping */
     "baseUrl": ".",
     "paths": {
-      "@/*": ["src/*"]
+      "@/*": ["src/*"],
+      "@aeroforge-app": ["src/App.tsx"],
+      "@aeroforge-demo-sections": ["src/components/layout/DemoSectionRenderer.tsx"],
+      "@aeroforge-profile-banner": ["src/components/common/DemoProfileBanner.tsx"],
+      "@aeroforge-provenance": ["src/components/common/Provenance.tsx"],
+      "@aeroforge-navbar": ["src/components/layout/AeroForgeNavbar.tsx"],
+      "@aeroforge-sidebar": ["src/components/layout/AeroForgeSidebar.tsx"],
+      "@aeroforge-dashboard": ["src/components/dashboard/MissionControlDashboard.tsx"],
+      "@aeroforge-wedge": ["src/components/phase1/WedgeVerificationPanel.tsx"]
     },
 
     /* Linting */

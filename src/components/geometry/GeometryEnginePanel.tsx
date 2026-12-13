@@ -290,7 +290,7 @@ const GeometryEnginePanel: React.FC = () => {
               <Lock size={12} style={{ color: '#ffaa00', marginLeft: 'auto' }} />
             </div>
             <div className="grid grid-cols-3 gap-2">
-              {['STEP', 'IGES', 'STL', 'BREP', 'OBJ', 'DXF'].map(fmt => (
+              {['STEP'].map(fmt => (
                 <button
                   key={fmt}
                   disabled

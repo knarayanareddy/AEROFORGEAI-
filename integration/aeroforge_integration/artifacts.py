@@ -4,8 +4,11 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import zipfile
+
+from .provenance import runtime_is_complete
 
 EXCLUDED_PARTS = {".git", "__pycache__", ".cache"}
 
@@ -30,7 +33,16 @@ def sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
-def build_manifest(workdir: Path, *, case: dict[str, object], geometry: dict[str, object], mesh_gate: dict[str, object], solver: dict[str, object], verification: dict[str, object] | None = None) -> dict[str, object]:
+def build_manifest(
+    workdir: Path,
+    *,
+    case: dict[str, object],
+    geometry: dict[str, object],
+    mesh_gate: dict[str, object],
+    solver: dict[str, object],
+    verification: dict[str, object] | None = None,
+    runtime: dict[str, object] | None = None,
+) -> dict[str, object]:
     root = workdir.resolve(strict=True)
     records: list[dict[str, object]] = []
     for path in sorted(root.rglob("*")):
@@ -58,8 +70,17 @@ def build_manifest(workdir: Path, *, case: dict[str, object], geometry: dict[str
     }
     if verification_result.get("passed") is True and verification_result.get("status") != "PASSED":
         raise ValueError("a passing verification must explicitly use status=PASSED")
+    runtime_result = runtime or {
+        "image_digest": os.getenv("AEROFORGE_IMAGE_DIGEST", "UNRECORDED"),
+        "runner_identity": os.getenv("AEROFORGE_RUNNER_IDENTITY", "UNRECORDED"),
+        "provenance_status": "UNRECORDED",
+    }
     return {
         "schema": "aeroforge.run-bundle.v1",
+        "execution": {
+            "runtime": runtime_result,
+            "production_gate": "PASSED" if runtime_is_complete(runtime_result) else "BLOCKED",
+        },
         "provenance": "EXTERNAL_ENGINE_PIPELINE",
         "case": case,
         "tools": {"cad": geometry.get("tool", {"name": "CadQuery", "version": "2.5.2"}), "mesh": mesh_gate.get("tool"), "solver": solver},
@@ -101,7 +122,7 @@ def write_bundle(workdir: Path, manifest: dict[str, object], destination: Path) 
             archive.write(artifact, rel.as_posix())
     digest = sha256(destination)
     checksum_path = Path(str(destination) + ".sha256")
-    checksum_path.write_text(f"{digest}  {destination.name}\\n", encoding="ascii")
+    checksum_path.write_text(f"{digest}  {destination.name}\n", encoding="ascii")
     return digest
 
 
@@ -113,6 +134,7 @@ def main() -> None:
     parser.add_argument("--solver", type=Path, required=True)
     parser.add_argument("--case", type=Path, required=True)
     parser.add_argument("--verification", type=Path)
+    parser.add_argument("--runtime", type=Path, help="JSON runtime/image provenance record")
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
     geometry = json.loads(args.geometry.read_text())
@@ -120,7 +142,16 @@ def main() -> None:
     solver = json.loads(args.solver.read_text())
     case = json.loads(args.case.read_text())
     verification = json.loads(args.verification.read_text()) if args.verification else None
-    manifest = build_manifest(args.workdir, case=case, geometry=geometry, mesh_gate=mesh_gate, solver=solver, verification=verification)
+    runtime = json.loads(args.runtime.read_text()) if args.runtime else None
+    manifest = build_manifest(
+        args.workdir,
+        case=case,
+        geometry=geometry,
+        mesh_gate=mesh_gate,
+        solver=solver,
+        verification=verification,
+        runtime=runtime,
+    )
     digest = write_bundle(args.workdir, manifest, args.out)
     print(json.dumps({"bundle": str(args.out), "sha256": digest, "physics_verification": manifest["gates"]["physics_verification"]["status"]}, indent=2))
 

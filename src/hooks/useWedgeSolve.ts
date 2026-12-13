@@ -104,13 +104,20 @@ export function useWedgeSolve() {
   };
 
   const cancel = () => {
-    inlineReasonRef.current = null;
+    // Keep the fallback reason visible while cancellation is being delivered;
+    // a new run clears it before submitting. Otherwise an inline solve would
+    // briefly regress to the "Worker" label during cancellation.
     void job.cancel();
   };
 
   const inlineError = inlineReasonRef.current
     ? `Worker fallback: ${inlineReasonRef.current}`
     : null;
+  // WorkerTransport reports the fallback through a callback, while the job
+  // hook owns the rendered state. Derive the public mode from the reason as
+  // well as the transport's initial mode so the UI cannot claim a Worker is
+  // active after an asynchronous Worker failure.
+  const effectiveMode = inlineReasonRef.current || job.mode === 'inline' ? 'inline' : 'worker';
 
   const state: SolveState = {
     status: STATUS_MAP[job.status] ?? 'idle',
@@ -119,7 +126,7 @@ export function useWedgeSolve() {
     result: (job.result as Record<string, unknown> | null) ?? null,
     error: inlineError ?? job.error,
     elapsedMs: Math.round(performance.now() - startedAtRef.current),
-    mode: job.mode === 'inline' ? 'inline' : 'worker',
+    mode: effectiveMode,
   };
 
   return { ...state, run, cancel };

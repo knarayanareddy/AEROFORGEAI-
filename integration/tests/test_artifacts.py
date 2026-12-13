@@ -22,7 +22,7 @@ class ArtifactTests(unittest.TestCase):
             bundle = root / "run.zip"
             digest = write_bundle(root, manifest, bundle)
             self.assertEqual(len(digest), 64)
-            self.assertEqual((root / "run.zip.sha256").read_text(encoding="ascii"), f"{digest}  run.zip\\n")
+            self.assertEqual((root / "run.zip.sha256").read_text(encoding="ascii"), f"{digest}  run.zip\n")
             with zipfile.ZipFile(bundle) as archive:
                 stored = json.loads(archive.read("manifest.json"))
                 record = next(item for item in stored["artifacts"] if item["path"] == "run.log")

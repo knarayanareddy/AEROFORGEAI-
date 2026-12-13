@@ -1,17 +1,20 @@
 # CAD/mesh/solver adapter image for the AeroForge external WP0/WP1 gates.
 #
-# The runtime image DIGEST must be recorded by the operator before a result is
-# described as reproducible. This file pins what can be pinned at build time
-# (OS package set, Python pins via integration/requirements.lock, and the
-# SU2 v8.6.0 OpenMP binary by SHA-256 below); it cannot know its own image
-# digest until a registry/host builds it. Capture build-time provenance with
-# integration/container/capture-provenance.sh (or equivalent) on a clean
-# Linux host and attach the output to the run record.
+# The base-image digest is intentionally a required build argument. A mutable
+# tag is not acceptable for a production runner, and this sandbox cannot query
+# the operator's registry mirror to resolve the digest safely. The last-mile
+# operator must supply the digest from the approved registry and record it in
+# the image lock/provenance record.
 #
+# Example (replace with the registry-approved digest, never a guessed value):
+#   docker build --build-arg PYTHON_BASE_DIGEST=sha256:<approved-digest> ...
+ARG PYTHON_BASE_DIGEST
+FROM python:3.11.11-slim-bookworm@${PYTHON_BASE_DIGEST}
+
 # This image is a sealed worker, not a physics gate: mesh/topology gates run
 # inside it, residual and physics verdicts stay NOT_RUN until calibrated
-# against real SU2 output.
-FROM python:3.11.11-slim-bookworm
+# against real SU2 output. Container runtime isolation is enforced by the
+# deployment manifest/operator, not by this Dockerfile alone.
 
 ARG SU2_VERSION=8.6.0
 ARG SU2_URL=https://github.com/su2code/SU2/releases/download/v8.6.0/SU2_v8.6.0_linux64-omp.zip
@@ -19,7 +22,7 @@ ARG SU2_SHA256=b306dcb7e76caec54e376542916aae14a32abd6c2f6fa8b871ec10ffe80b41ac
 
 LABEL org.opencontainers.image.title="aeroforge-cad-mesh-runner" \
       org.opencontainers.image.source="https://github.com/knarayanareddy/AEROFORGEAI-" \
-      org.opencontainers.image.description="Pinned CadQuery 2.5.2 + Gmsh 4.13.1 + SU2 v8.6.0 (OpenMP) runner for the AeroForge CAD/CFD gates. Digest not pinned at rest; capture after build." \
+      org.opencontainers.image.description="Pinned CadQuery 2.5.2 + Gmsh 4.13.1 + SU2 v8.6.0 (OpenMP) runner for the AeroForge CAD/CFD gates. Base digest is supplied by the release image lock." \
       org.opencontainers.image.version="1"
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
@@ -27,6 +30,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONNOUSERSITE=1 \
     PYTHONPATH=/opt/aeroforge \
     AEROFORGE_SU2_HOME=/opt/su2 \
+    HOME=/tmp/aeroforge-home \
     PATH=/opt/su2/bin:$PATH
 
 # libgomp1 is required by the OpenMP build of SU2 (linux64-omp). libgl1/libglu1
@@ -64,6 +68,8 @@ PY
 RUN chmod +x /opt/su2/bin/SU2_* /opt/su2/bin/FADO/*.py 2>/dev/null || true
 
 COPY integration/aeroforge_integration /opt/aeroforge/aeroforge_integration
+RUN mkdir -p /work /tmp/aeroforge-home \
+ && chown -R 10001:10001 /work /tmp/aeroforge-home
 USER 10001:10001
 WORKDIR /work
 ENTRYPOINT ["python"]

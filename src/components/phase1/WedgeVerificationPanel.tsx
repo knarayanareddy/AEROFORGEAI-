@@ -6,8 +6,9 @@
 // which is the whole point of the phase.
 //
 // The solver is CPU-heavy (~25 s at the production grid), so the UI runs it in
-// slices driven by requestAnimationFrame rather than blocking the main thread on
-// a single call. A Worker would be better still; see docs/phase-1-slice.md §7.
+// a dedicated Worker. If the browser blocks the inline Worker (for example, via
+// a restrictive CSP), the shared transport falls back to the same pipeline
+// inline and labels that mode explicitly; see docs/phase-1-slice.md §7.
 
 import React, { useState } from 'react';
 import { Play, Download, CheckCircle, AlertTriangle, Activity, FileText, XCircle, Package } from 'lucide-react';
@@ -21,6 +22,7 @@ import { writeSu2Mesh } from '../../lib/su2Mesh';
 import { writeSu2Case, su2StatusNote } from '../../lib/su2Case';
 import { atmosphereAt } from '../../lib/atmosphere';
 import { EngineJobPanel } from './EngineJobPanel';
+import { isProductionProfile } from '../../config/productionProfile';
 
 const STAGE_LABELS: Record<string, string> = {
   flight: 'Flight condition',
@@ -57,7 +59,7 @@ export const WedgeVerificationPanel: React.FC = () => {
     setBundling(true);
     setBundleNote(null);
     try {
-      const bundle = await buildCepBundle({ result });
+      const bundle = await buildCepBundle({ result, includeSu2Sidecar: !isProductionProfile });
       const blob = new Blob([bundle.zip as BlobPart], { type: 'application/zip' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -121,7 +123,7 @@ export const WedgeVerificationPanel: React.FC = () => {
           </div>
           <ProvenanceChip
             source="solved"
-            detail="Computed by src/lib/euler2d.ts during this run: cell-centred finite volume, MUSCL + HLLC, to a 1e-5 residual. Not SU2, but a real solver."
+            detail="Computed by src/lib/euler2d.ts during this run: cell-centred finite volume, MUSCL + HLLC. This is a browser benchmark solve, not an external CFD-engine or production-run result."
           />
         </div>
 
@@ -314,43 +316,48 @@ export const WedgeVerificationPanel: React.FC = () => {
               <Package size={12} /> {bundling ? 'hashing…' : 'CEP bundle (.zip)'}
             </button>
           </div>
+          <p className="mt-2 text-xs" style={{ color: '#7688a6', lineHeight: 1.45 }}>
+            Browser benchmark outputs only. Downloads are local artifacts and are not production CFD evidence or certification records.
+          </p>
 
-          <div className="mt-3 pt-3" style={{ borderTop: '1px solid rgba(118,136,166,0.18)' }}>
-            <div className="flex items-center gap-2 mb-1.5">
-              <span className="text-xs font-semibold" style={{ color: '#7688a6', fontSize: 10 }}>
-                P3 · SU2 SIDECAR INPUTS
-              </span>
-              <ProvenanceChip
-                source="scaffold"
-                detail="A default first-order SU2 run reached the residual target and matched restart topology, but exploratory ramp-shock metrics missed 2%; this browser-session download has no attached result artifact."
-              />
-              <span
-                className="px-1.5 py-0.5 rounded"
-                style={{ background: 'rgba(255,170,0,0.12)', border: '1px solid rgba(255,170,0,0.3)', color: '#ffaa00', fontSize: 9 }}
-              >
-                NOT VALIDATED
-              </span>
+          {!isProductionProfile && (
+            <div className="mt-3 pt-3" style={{ borderTop: '1px solid rgba(118,136,166,0.18)' }}>
+              <div className="flex items-center gap-2 mb-1.5">
+                <span className="text-xs font-semibold" style={{ color: '#7688a6', fontSize: 10 }}>
+                  P3 · SU2 SIDECAR INPUTS
+                </span>
+                <ProvenanceChip
+                  source="scaffold"
+                  detail="A default first-order SU2 run reached the residual target and matched restart topology, but exploratory ramp-shock metrics missed 2%; this browser-session download has no attached result artifact."
+                />
+                <span
+                  className="px-1.5 py-0.5 rounded"
+                  style={{ background: 'rgba(255,170,0,0.12)', border: '1px solid rgba(255,170,0,0.3)', color: '#ffaa00', fontSize: 9 }}
+                >
+                  NOT VALIDATED
+                </span>
+              </div>
+              <div className="flex gap-2">
+                <button
+                  onClick={() => downloadSu2('mesh')}
+                  className="flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold"
+                  style={{ background: 'rgba(118,136,166,0.10)', border: '1px solid rgba(118,136,166,0.30)', color: '#a9b8d0' }}
+                >
+                  <Download size={12} /> inlet.su2
+                </button>
+                <button
+                  onClick={() => downloadSu2('case')}
+                  className="flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold"
+                  style={{ background: 'rgba(118,136,166,0.10)', border: '1px solid rgba(118,136,166,0.30)', color: '#a9b8d0' }}
+                >
+                  <Download size={12} /> inlet.cfg
+                </button>
+              </div>
+              <p className="mt-1.5" style={{ color: '#7688a6', fontSize: 10, lineHeight: 1.4 }}>
+                {su2StatusNote()}
+              </p>
             </div>
-            <div className="flex gap-2">
-              <button
-                onClick={() => downloadSu2('mesh')}
-                className="flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold"
-                style={{ background: 'rgba(118,136,166,0.10)', border: '1px solid rgba(118,136,166,0.30)', color: '#a9b8d0' }}
-              >
-                <Download size={12} /> inlet.su2
-              </button>
-              <button
-                onClick={() => downloadSu2('case')}
-                className="flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold"
-                style={{ background: 'rgba(118,136,166,0.10)', border: '1px solid rgba(118,136,166,0.30)', color: '#a9b8d0' }}
-              >
-                <Download size={12} /> inlet.cfg
-              </button>
-            </div>
-            <p className="mt-1.5" style={{ color: '#7688a6', fontSize: 10, lineHeight: 1.4 }}>
-              {su2StatusNote()}
-            </p>
-          </div>
+          )}
 
           {bundleNote && (
             <div className="text-xs font-mono mt-2" style={{ color: '#7688a6', fontSize: 10 }}>
@@ -422,22 +429,26 @@ export const WedgeVerificationPanel: React.FC = () => {
         </div>
       )}
 
-      {/* Always visible, not gated on a run: the caveat has to be in front of
-          the reader before the downloads are, not after. */}
-      <div className="af-glass-card p-3 mt-3" style={{ border: '1px solid rgba(255,170,0,0.22)' }}>
-        <div className="flex items-center gap-2">
-          <AlertTriangle size={12} style={{ color: '#ffaa00' }} />
-          <span className="text-xs font-semibold" style={{ color: '#ffd27a', fontSize: 10 }}>
-            P3 SU2 SIDECAR — NOT VALIDATED
-          </span>
-        </div>
-        <p className="mt-1" style={{ color: '#7688a6', fontSize: 10, lineHeight: 1.45 }}>
-          {su2StatusNote()} Case option names are checked against the SU2 v8.6.0
-          registry in CI; no inlet physics verdict is attached to these downloads.
-        </p>
-      </div>
+      {!isProductionProfile && (
+        <>
+          {/* Always visible in the demo profile: the caveat has to be in front of
+              the downloads, not after. */}
+          <div className="af-glass-card p-3 mt-3" style={{ border: '1px solid rgba(255,170,0,0.22)' }}>
+            <div className="flex items-center gap-2">
+              <AlertTriangle size={12} style={{ color: '#ffaa00' }} />
+              <span className="text-xs font-semibold" style={{ color: '#ffd27a', fontSize: 10 }}>
+                P3 SU2 SIDECAR — NOT VALIDATED
+              </span>
+            </div>
+            <p className="mt-1" style={{ color: '#7688a6', fontSize: 10, lineHeight: 1.45 }}>
+              {su2StatusNote()} Case option names are checked against the SU2 v8.6.0
+              registry in CI; no inlet physics verdict is attached to these downloads.
+            </p>
+          </div>
 
-      <EngineJobPanel />
+          <EngineJobPanel />
+        </>
+      )}
     </div>
   );
 };

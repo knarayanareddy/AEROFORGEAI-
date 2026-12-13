@@ -1,0 +1,10 @@
+{
+  "scopeId": "validated-wedge-euler-v1",
+  "profile": "production",
+  "sections": ["dashboard", "phase1-wedge"],
+  "allowedArtifacts": ["wedge.step", "report.md", "cep.bundle.zip"],
+  "externalEngineExecution": false,
+  "simulatedPanels": false,
+  "scaffoldPanels": false,
+  "unsupportedFormats": ["IGES", "STL", "BREP", "OBJ", "DXF", "VTK", "OpenFOAM", "PDF"]
+}

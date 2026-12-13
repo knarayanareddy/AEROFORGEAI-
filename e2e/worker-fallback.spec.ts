@@ -11,7 +11,7 @@ test('production bundle has no external worker script', () => {
 
 async function runWedgeAndAssertResult(page: import('@playwright/test').Page, expectFallback = false) {
   await page.goto('/');
-  await page.getByRole('button', { name: /Wedge Verification/ }).click();
+  await page.getByRole('navigation').getByRole('button', { name: /Wedge Verification/ }).click();
   await expect(page.getByTestId('panel-provenance')).toContainText('MIXED SOURCES');
   await page.getByRole('button', { name: 'Run verification' }).click();
   if (!expectFallback) {

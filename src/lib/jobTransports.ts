@@ -123,19 +123,23 @@ export type InlineRunner = (
 interface WorkerJob {
   internalId: number;
   events: JobEventV1[];
+  /** Monotonic event ids must not be derived from the bounded array length. */
+  nextEventId: number;
   listeners: Set<(event: JobEventV1) => void>;
   resolve: (value: unknown) => void;
   reject: (error: Error) => void;
   result: Promise<unknown>;
   cancelled: boolean;
+  terminal: boolean;
+  worker?: Worker;
 }
 
 export class WorkerTransport implements JobTransport {
   readonly kind = 'browser-euler' as const;
-  private worker: Worker | null = null;
   private nextId = 1;
   private jobs = new Map<string, WorkerJob>();
   private byInternalId = new Map<number, string>();
+  private pendingRequests = new Map<string, ReturnType<typeof toWorkerRequest>>();
 
   constructor(
     private readonly createWorker: () => Worker,
@@ -153,33 +157,77 @@ export class WorkerTransport implements JobTransport {
     for (const listener of job.listeners) listener(record);
   }
 
+  private emit(jobId: string, name: JobEventV1['event'], data: Record<string, unknown>): void {
+    const job = this.jobs.get(jobId);
+    if (!job) return;
+    this.deliver(jobId, event(job.nextEventId++, name, data));
+  }
+
+  private cleanup(job: WorkerJob): void {
+    job.worker?.terminate();
+    job.worker = undefined;
+    this.byInternalId.delete(job.internalId);
+  }
+
+  private complete(jobId: string, result: unknown): void {
+    const job = this.jobs.get(jobId);
+    if (!job || job.terminal) return;
+    job.terminal = true;
+    this.cleanup(job);
+    this.emit(jobId, 'complete', {});
+    job.resolve(result);
+  }
+
+  private cancelComplete(jobId: string): void {
+    const job = this.jobs.get(jobId);
+    if (!job || job.terminal) return;
+    job.terminal = true;
+    job.cancelled = true;
+    this.cleanup(job);
+    this.emit(jobId, 'cancelled', {});
+    job.resolve(null);
+  }
+
+  private fail(jobId: string, message: string): void {
+    const job = this.jobs.get(jobId);
+    if (!job || job.terminal) return;
+    job.terminal = true;
+    this.cleanup(job);
+    this.emit(jobId, 'failed', { error: message });
+    job.reject(new Error(message));
+  }
+
   private async fallback(jobId: string, reason: string): Promise<void> {
     const job = this.jobs.get(jobId);
-    if (!job || job.cancelled || job.events.some((e) =>
-      e.event === 'complete' || e.event === 'failed' || e.event === 'cancelled')) return;
-    this.worker?.terminate();
-    this.worker = null;
+    if (!job || job.terminal) return;
+    // A failed Worker must not keep receiving events while the same request is
+    // retried inline. Keep cancellation state on the job so a cancel requested
+    // during the hand-off is observed by the inline runner.
+    this.cleanup(job);
     this.onMode?.('inline', reason);
-    this.deliver(jobId, event(job.events.length + 1, 'log', { message: reason }));
+    this.emit(jobId, 'log', { message: reason });
     try {
-      // The real request is stored on the job at submit time.
       const actual = this.pendingRequests.get(jobId);
-      if (!actual) return;
+      if (!actual) throw new Error('worker fallback request is unavailable');
       const result = await this.inlineRunner(
         actual,
-        (name, data) => this.deliver(jobId, event(job.events.length + 1, name, data)),
+        (name, data) => this.emit(jobId, name, data),
         () => job.cancelled,
       );
-      this.deliver(jobId, event(job.events.length + 1, 'complete', {}));
-      job.resolve(result);
+      if (job.cancelled || result === null) {
+        this.cancelComplete(jobId);
+      } else {
+        this.complete(jobId, result);
+      }
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      this.deliver(jobId, event(job.events.length + 1, 'failed', { error: message }));
-      job.reject(new Error(message));
+      if (job.cancelled) {
+        this.cancelComplete(jobId);
+        return;
+      }
+      this.fail(jobId, err instanceof Error ? err.message : String(err));
     }
   }
 
-  private pendingRequests = new Map<string, ReturnType<typeof toWorkerRequest>>();
   /** Exposed for tests that need the exact worker payload without a DOM. */
   payloadFor(id: string): ReturnType<typeof toWorkerRequest> | undefined {
     return this.pendingRequests.get(id);
@@ -195,61 +243,62 @@ export class WorkerTransport implements JobTransport {
     let reject!: (error: Error) => void;
     const result = new Promise<unknown>((res, rej) => { resolve = res; reject = rej; });
     const job: WorkerJob = {
-      internalId, events: [], listeners: new Set(), resolve, reject, result,
+      internalId,
+      events: [],
+      nextEventId: 1,
+      listeners: new Set(),
+      resolve,
+      reject,
+      result,
       cancelled: false,
+      terminal: false,
     };
     this.jobs.set(id, job);
     this.byInternalId.set(internalId, id);
     this.pendingRequests.set(id, toWorkerRequest(request));
-    this.deliver(id, event(1, 'queued', { engine: 'browser-euler' }));
+    this.emit(id, 'queued', { engine: 'browser-euler' });
 
-    let worker: Worker;
     try {
-      worker = this.createWorker();
-      this.worker = worker;
+      const worker = this.createWorker();
+      job.worker = worker;
       this.onMode?.('worker');
+      worker.onmessage = (e: MessageEvent<WorkerResponse>) => {
+        const msg = e.data;
+        if (msg.id !== internalId) return;
+        const jobId = this.byInternalId.get(internalId);
+        if (!jobId) return;
+        const target = this.jobs.get(jobId);
+        if (!target || target.terminal) return;
+        switch (msg.kind) {
+          case 'event': {
+            const p = msg.event as unknown as Record<string, unknown>;
+            const record = event(target.nextEventId++, msg.event.type, p);
+            // Unknown or malformed worker events are dropped, never rendered.
+            if (isJobEventV1(record)) this.deliver(jobId, record);
+            break;
+          }
+          case 'result':
+            this.complete(jobId, msg.result);
+            break;
+          case 'error':
+            this.fail(jobId, msg.message);
+            break;
+          case 'cancelled':
+            this.cancelComplete(jobId);
+            break;
+        }
+      };
+      worker.onerror = (e) => {
+        e.preventDefault();
+        void this.fallback(id, `Worker failed; continuing inline (${e.message || 'worker error'}).`);
+      };
+      const message: WorkerRequest = {
+        kind: 'run', id: internalId, request: toWorkerRequest(request),
+      };
+      worker.postMessage(message);
     } catch (err) {
       void this.fallback(id, `Worker could not start: ${err instanceof Error ? err.message : String(err)}`);
-      return { id, status: 'queued', events_url: '' };
     }
-    worker.onmessage = (e: MessageEvent<WorkerResponse>) => {
-      const msg = e.data;
-      if (msg.id !== internalId) return;
-      const jobId = this.byInternalId.get(internalId);
-      if (!jobId) return;
-      const target = this.jobs.get(jobId);
-      if (!target) return;
-      switch (msg.kind) {
-        case 'event': {
-          const p = msg.event as unknown as Record<string, unknown>;
-          const record = event(target.events.length + 1, msg.event.type, p);
-          // Unknown or malformed worker events are dropped, never rendered.
-          if (isJobEventV1(record)) this.deliver(jobId, record);
-          break;
-        }
-        case 'result':
-          this.deliver(jobId, event(target.events.length + 1, 'complete', {}));
-          target.resolve(msg.result);
-          break;
-        case 'error':
-          this.deliver(jobId, event(target.events.length + 1, 'failed', { error: msg.message }));
-          target.reject(new Error(msg.message));
-          break;
-        case 'cancelled':
-          target.cancelled = true;
-          this.deliver(jobId, event(target.events.length + 1, 'cancelled', {}));
-          target.resolve(null);
-          break;
-      }
-    };
-    worker.onerror = (e) => {
-      e.preventDefault();
-      void this.fallback(id, `Worker failed; continuing inline (${e.message || 'worker error'}).`);
-    };
-    const message: WorkerRequest = {
-      kind: 'run', id: internalId, request: toWorkerRequest(request),
-    };
-    worker.postMessage(message);
     return { id, status: 'queued', events_url: '' };
   }
 
@@ -270,10 +319,14 @@ export class WorkerTransport implements JobTransport {
 
   async cancel(id: string): Promise<void> {
     const job = this.jobs.get(id);
-    if (!job) return;
-    if (!this.worker) { job.cancelled = true; return; }
-    const message: WorkerRequest = { kind: 'cancel', id: job.internalId };
-    this.worker.postMessage(message);
+    if (!job || job.terminal) return;
+    job.cancelled = true;
+    if (job.worker) {
+      const message: WorkerRequest = { kind: 'cancel', id: job.internalId };
+      job.worker.postMessage(message);
+    }
+    // If the worker failed before the cancellation arrived, fallback() will
+    // observe the flag and resolve the inline promise as cancelled.
   }
 
   subscribe(id: string, after: number, onEvent: (record: JobEventV1) => void): () => void {
@@ -295,8 +348,11 @@ export class WorkerTransport implements JobTransport {
   }
 
   dispose(): void {
-    this.worker?.terminate();
-    this.worker = null;
+    for (const job of this.jobs.values()) {
+      job.cancelled = true;
+      job.worker?.terminate();
+      job.worker = undefined;
+    }
   }
 }
 
