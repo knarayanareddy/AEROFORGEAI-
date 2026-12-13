@@ -89,7 +89,17 @@ jobs:
       - name: Install Playwright Chromium
         run: npx playwright install --with-deps chromium
       - name: Exercise the production build
-        run: npm run test:e2e
+        run: |
+          set +e
+          npm run test:e2e 2>&1 | tee /tmp/aeroforge-e2e.log
+          status=${PIPESTATUS[0]}
+          {
+            echo '### Playwright output'
+            echo '```text'
+            tail -200 /tmp/aeroforge-e2e.log
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
 
   integration-contracts:
     name: External integration contracts and Python dependency audit
