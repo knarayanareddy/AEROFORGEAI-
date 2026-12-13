@@ -2,7 +2,7 @@
 
 AeroForge is a static React/TypeScript engineering cockpit with a tested analytical core and an in-browser 2-D Euler wedge solver. It is **not yet** a connected CAD/CFD platform: the app has no application API, persistent job service, production CAD kernel, external CFD runtime, or connected LLM/retrieval backend.
 
-The UI distinguishes computed values from demo content. Read [`docs/pathway-forward.md`](docs/pathway-forward.md) for the phase history, [`docs/execution-plan-from-review.md`](docs/execution-plan-from-review.md) for the execution sequence, and [`docs/integration-due-diligence.md`](docs/integration-due-diligence.md) for standards/license review status. A new local-only CadQuery/Gmsh/SU2 integration harness and FastAPI job-service scaffold live under `integration/`; they are not yet connected to the cockpit or demonstrated in a real end-to-end run.
+The UI distinguishes computed values from demo content. Read [`docs/pathway-forward.md`](docs/pathway-forward.md) for the phase history, [`docs/execution-plan-from-review.md`](docs/execution-plan-from-review.md) for the execution sequence, [`docs/mock-inventory.md`](docs/mock-inventory.md) for the current replacement plan, and [`docs/integration-due-diligence.md`](docs/integration-due-diligence.md) plus [`docs/license-and-runtime-matrix.md`](docs/license-and-runtime-matrix.md) for standards/license review status. A new local-only CadQuery/Gmsh/SU2 integration harness and FastAPI job-service scaffold live under `integration/`; they are not yet connected to the cockpit or demonstrated in a real end-to-end run.
 
 ## Capability status
 
@@ -71,4 +71,5 @@ CI runs typechecking, lint, the default tests, production build, dependency audi
 - `src/components/` — cockpit panels; the per-panel provenance registry is in `src/App.tsx`.
 - `oracle/`, `policy/`, `scripts/`, `deploy/` — independent checks and external-engine/deployment scaffolding.
 - `docs/phase-*.md` — phase evidence and limitations.
+- `docs/mock-inventory.md` and `docs/license-and-runtime-matrix.md` — current demo/scaffold inventory and external-runtime boundaries.
 - `docs/execution-plan-from-review.md` — prioritized next work. The wedge benchmark is complete; inlet higher-order convergence and physics grading are the next external-engine gates.

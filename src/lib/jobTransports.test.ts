@@ -166,10 +166,27 @@ describe('WorkerTransport', () => {
     worker.emit({ kind: 'result', id: 1, result: { ok: true } });
     expect(received.map((e) => e.event)).toEqual(['queued', 'progress', 'complete']);
     await expect(transport.result(receipt.id)).resolves.toEqual({ ok: true });
+    // A terminal job is not sent a late cancellation message.
     await transport.cancel(receipt.id);
-    expect(worker.posted[1]).toMatchObject({ kind: 'cancel', id: 1 });
+    expect(worker.posted).toHaveLength(1);
     stop();
     expect(modes).toEqual(['worker']);
+  });
+
+  it('forwards cancellation to an active Worker and resolves cancelled', async () => {
+    const worker = new FakeWorker();
+    const transport = new WorkerTransport(
+      () => worker as unknown as Worker,
+      async () => ({ ok: true }),
+    );
+    const receipt = await transport.submit(browserRequest);
+    const received: JobEventV1[] = [];
+    transport.subscribe(receipt.id, 0, (record) => received.push(record));
+    await transport.cancel(receipt.id);
+    expect(worker.posted[1]).toMatchObject({ kind: 'cancel', id: 1 });
+    worker.emit({ kind: 'cancelled', id: 1 });
+    await expect(transport.result(receipt.id)).resolves.toBeNull();
+    expect(received.map((e) => e.event)).toContain('cancelled');
   });
 
   it('falls back inline when the Worker cannot start', async () => {
@@ -190,6 +207,41 @@ describe('WorkerTransport', () => {
     expect(seen).toEqual([]);
     expect(modes[0]).toContain('inline:');
     expect(received.map((e) => e.event)).toContain('verdict');
+  });
+
+  it('keeps cancellation semantics when the inline fallback is cancelled', async () => {
+    const transport = new WorkerTransport(
+      () => { throw new Error('blob worker blocked'); },
+      async (_request, _onEvent, shouldCancel) => {
+        // Yield once so the caller can cancel after submit() returns but before
+        // the fallback resolves its result.
+        await Promise.resolve();
+        return shouldCancel() ? null : { inline: true };
+      },
+    );
+    const receipt = await transport.submit(browserRequest);
+    const received: JobEventV1[] = [];
+    transport.subscribe(receipt.id, 0, (record) => received.push(record));
+    await transport.cancel(receipt.id);
+    await expect(transport.result(receipt.id)).resolves.toBeNull();
+    expect(received.map((e) => e.event)).toContain('cancelled');
+    expect(received.map((e) => e.event)).not.toContain('complete');
+  });
+
+  it('keeps event ids monotonic after the bounded history rolls over', async () => {
+    const worker = new FakeWorker();
+    const transport = new WorkerTransport(
+      () => worker as unknown as Worker,
+      async () => ({ ok: true }),
+    );
+    const receipt = await transport.submit(browserRequest);
+    const received: JobEventV1[] = [];
+    transport.subscribe(receipt.id, 0, (record) => received.push(record));
+    for (let i = 0; i < 205; i += 1) {
+      worker.emit({ kind: 'event', id: 1, event: { type: 'log', message: `${i}` } });
+    }
+    expect(received.at(-1)?.data.message).toBe('204');
+    expect(received.at(-1)?.id).toBe(206);
   });
 
   it('refuses an engine it cannot run and refuses worker artifacts', async () => {

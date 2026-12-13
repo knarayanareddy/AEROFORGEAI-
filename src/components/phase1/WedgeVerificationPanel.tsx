@@ -6,8 +6,9 @@
 // which is the whole point of the phase.
 //
 // The solver is CPU-heavy (~25 s at the production grid), so the UI runs it in
-// slices driven by requestAnimationFrame rather than blocking the main thread on
-// a single call. A Worker would be better still; see docs/phase-1-slice.md §7.
+// a dedicated Worker. If the browser blocks the inline Worker (for example, via
+// a restrictive CSP), the shared transport falls back to the same pipeline
+// inline and labels that mode explicitly; see docs/phase-1-slice.md §7.
 
 import React, { useState } from 'react';
 import { Play, Download, CheckCircle, AlertTriangle, Activity, FileText, XCircle, Package } from 'lucide-react';
