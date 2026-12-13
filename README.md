@@ -1,23 +1,22 @@
 # AeroForge AI
 
-AeroForge is a static React/TypeScript engineering cockpit with a tested analytical core and an in-browser 2-D Euler wedge solver. It is **not yet** a connected CAD/CFD platform: the app has no application API, persistent job service, production CAD kernel, external CFD runtime, or connected LLM/retrieval backend.
+AeroForge is a React/TypeScript engineering cockpit with a tested analytical core and a deterministic in-browser 2-D Euler wedge benchmark. The first release profile is intentionally narrow: `validated-wedge-euler-v1` exposes only Mission Control and Wedge Verification. It is **not** a connected CAD/CFD platform, a certification tool, or a multi-tenant service.
 
-The UI distinguishes computed values from demo content. Read [`docs/pathway-forward.md`](docs/pathway-forward.md) for the phase history, [`docs/execution-plan-from-review.md`](docs/execution-plan-from-review.md) for the execution sequence, [`docs/mock-inventory.md`](docs/mock-inventory.md) for the current replacement plan, and [`docs/integration-due-diligence.md`](docs/integration-due-diligence.md) plus [`docs/license-and-runtime-matrix.md`](docs/license-and-runtime-matrix.md) for standards/license review status. A new local-only CadQuery/Gmsh/SU2 integration harness and FastAPI job-service scaffold live under `integration/`; they are not yet connected to the cockpit or demonstrated in a real end-to-end run.
+The extended cockpit remains available only as an explicitly labelled demo build. Its local integration harness, durable-service contracts, and deployment manifests are scaffolds for operator review; none are production, compliance, or physics-validation evidence. Read [`docs/adr-001-initial-production-scope.md`](docs/adr-001-initial-production-scope.md) for the release decision and [`docs/production-operator-handoff.md`](docs/production-operator-handoff.md) for the blocked last-mile gates. The Drive roadmap reconciliation is in [`docs/review-implementation-2026-12-13.md`](docs/review-implementation-2026-12-13.md).
 
 ## Capability status
 
-| Area | What works now | What is not established |
+| Area | Current status | Boundary |
 | --- | --- | --- |
-| Physics | Tested oblique-shock, atmosphere and materials calculations; deterministic intent parsing; derived inlet KPIs | Not a substitute for real-gas, viscous, structural or design certification analysis |
-| CFD | Browser-based 2-D inviscid Euler solver plus real SU2 v8.6.0 wedge benchmark (both shock metrics within 2%) and a first-order Phase 2 inlet run (residual/topology passed) | Inlet shock metrics miss 2% on exploratory first-order extraction; higher-order convergence open; no RANS or validated shock-train model |
-| Geometry / CAD | Structured 2-D mesh generators and a planar STEP writer for the wedge workflow | No connected FreeCAD/CadQuery/CATIA kernel; legacy CAD panels are previews, not model generation |
-| SU2 | Real serial v8.6.0 wedge benchmark passes both 2% gates; default Phase 2 inlet has a first-order residual-converged run and verified restart topology | Inlet shock accuracy misses 2% on the exploratory first-order scan; higher-order convergence is unresolved; run outputs are external, and the app does not attach solver results |
-| Export | Wedge workflow can create a CEP ZIP with hashes and a verification report; signing/audit primitives are tested | Legacy format buttons are previews; no general STEP/IGES/STL/OpenFOAM export pipeline |
-| Compliance | Demonstration policy, conformance tests, audit-chain and signature machinery | Thresholds are illustrative placeholders; this is not legal advice, export authorization, or a security certification |
-| Knowledge / optimization / LLM | Honest demo panels and deterministic fixtures | No connected graph/retrieval service, optimizer, Ollama or remote LLM gateway |
-| Deployment | Static site build; CI checks plus deployment scaffolds | No API or CFD worker hosted by the static site; K8s/Slurm artifacts are not evidence of a production deployment |
+| Wedge benchmark | Browser finite-volume Euler solve, exact oblique-shock comparison, deterministic tests, cancellation and hash-manifested local downloads | A reproducible browser software result is not an external solver record, measurement, certification, or production CFD evidence |
+| External CFD / CAD / FEA | `UNAVAILABLE` in the production profile; immutable-runner, provenance, evidence, and API interfaces exist as fail-closed foundations | No external engine is connected or promoted; no RANS, structural, general CAD, or measured result is claimed |
+| Geometry / export | Production downloads are limited to `wedge.step`, `report.md`, and `cep.bundle.zip` from the browser wedge run | No general STEP/IGES/STL/BREP/OBJ/DXF/VTK/OpenFOAM/PDF export service exists |
+| Durable service | PostgreSQL schema/repository, content-addressed-store contract, OpenAPI, OIDC/RBAC, retention and Kubernetes foundations | The production API/worker intentionally returns unavailable/blocked until the durable adapters and operator controls are wired |
+| Compliance / policy | Deterministic policy, audit, signature, and readiness checks are available for development | Thresholds and labels are illustrative; there is no legal, export-control, standards, or security certification |
+| Knowledge / optimization / LLM | Demo-only panels are excluded from the production build | No connected graph/retrieval service, optimizer, Ollama, or remote LLM gateway |
+| Deployment | Production build scope check, image-lock/SBOM/scan contract, evidence matrix, and hardened Kubernetes skeleton | No immutable runner, registry, cluster, Slurm host, object store, identity provider, or production deployment is available in this sandbox |
 
-**Provenance labels:** `DERIVED` means computed from tested relations; `SOLVED` means produced by an actually executed solver; `EVALUATED` means deterministic software rules ran, without implying their authority; `SIMULATED` means fixtures/timers; `SCAFFOLD` means prepared for an external engine but not executed by it; `UNAVAILABLE` means no defensible value exists yet; `MIXED SOURCES` indicates a panel combines categories. A valid case file is not a solver run, and convergence alone is not validation.
+**Provenance labels:** `DERIVED` means computed from tested relations; `SOLVED` means produced by the browser benchmark solver or an actually executed tool, without implying validation; `EVALUATED` means deterministic software rules ran, without implying their authority; `SIMULATED` means fixtures/timers; `SCAFFOLD` means prepared for an external engine but not executed by it; `UNAVAILABLE` means no defensible value exists yet; `MIXED SOURCES` indicates a panel combines categories. A valid case file is not a solver run, and convergence alone is not validation.
 
 Export-control thresholds shown in the demonstration are invented placeholders. **ILLUSTRATIVE POLICY — NOT LEGAL ADVICE.** Do not use the preview verdicts for export decisions.
 
@@ -30,14 +29,19 @@ npm ci
 npm run dev
 ```
 
-Production build and preview:
+Production-scope build and preview:
 
 ```bash
-npm run build
+npm run build:production
 npm run preview
 ```
 
-The production build is intended to be self-contained, including its inlineable solver worker. CI's browser test checks that the build emits no separate solver-worker file and exercises both normal worker execution and fallback when a worker fails.
+`npm run build` retains the extended demo profile for local review; it is not the
+production release artifact. `npm run build:production` selects a separate
+production entrypoint, bundles only the two allowed sections, and fails if the
+built HTML contains demo/scaffold panels or unsupported capability labels. The
+browser worker remains inline and the demo-profile CI browser test exercises both
+normal execution and fallback when a worker fails.
 
 ## Quality checks
 
@@ -62,7 +66,9 @@ python3 -m venv .venv
 .venv/bin/pip-audit -r integration/requirements.lock
 ```
 
-CI runs typechecking, lint, the default tests, production build, dependency audits for the Node and Python locks, production-browser worker/fallback tests, physics goldens, CEP bundle verification, SU2 input/schema and synthetic-parser checks, integration contract tests, and policy/signature/Kubernetes checks. Synthetic SU2 fixtures are explicitly labeled and are not treated as evidence of a real run. The CadQuery/Gmsh/SU2 end-to-end toolchain is optional and is not claimed to have run in CI.
+CI runs typechecking, lint, the default tests, both build profiles, dependency audits for the Node and Python locks, browser worker/fallback tests, physics goldens, CEP bundle verification, SU2 input/schema and synthetic-parser checks, integration contract tests, and policy/signature/Kubernetes checks. Synthetic SU2 fixtures are explicitly labeled and are not treated as evidence of a real run. The CadQuery/Gmsh/SU2 end-to-end toolchain is optional and is not claimed to have run in CI.
+
+Production promotion is intentionally fail-closed until an operator supplies the immutable image lock, signed provenance, SBOM, vulnerability scan, Kubernetes substitutions, approved KMS/HSM reference, tenant identity/storage configuration, and a real two-grid calibrated evidence matrix. Local checks report those missing inputs as `INCOMPLETE` rather than silently passing.
 
 ## Repository map
 

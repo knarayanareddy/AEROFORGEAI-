@@ -77,7 +77,7 @@ const SIDEBAR_ITEMS: SidebarItem[] = [
   {
     id: 'export',
     label: 'Export & Handoff',
-    sublabel: 'STEP / IGES / STL',
+    sublabel: 'Wedge bundle / report',
     icon: <Download size={16} />,
     phase: 'P1',
   },
@@ -97,12 +97,19 @@ const BADGE_COLORS: Record<string, { bg: string; text: string }> = {
 interface AeroForgeSidebarProps {
   activeSection: AppSection;
   onSectionChange: (section: AppSection) => void;
+  /** Production builds pass an allowlist; demo builds may show every panel. */
+  visibleSections?: readonly AppSection[];
 }
 
 const AeroForgeSidebar: React.FC<AeroForgeSidebarProps> = ({
   activeSection,
   onSectionChange,
+  visibleSections,
 }) => {
+  const visible = visibleSections
+    ? SIDEBAR_ITEMS.filter((item) => visibleSections.includes(item.id))
+    : SIDEBAR_ITEMS;
+
   return (
     <aside
       className="fixed left-0 top-14 bottom-0 w-56 flex flex-col z-40 overflow-y-auto"
@@ -114,7 +121,7 @@ const AeroForgeSidebar: React.FC<AeroForgeSidebarProps> = ({
       {/* ── Nav Items ───────────────────────────────────── */}
       <nav className="flex-1 px-2 py-1">
         <div className="af-section-label mt-2 mb-1 px-2">NAVIGATION</div>
-        {SIDEBAR_ITEMS.map((item) => {
+        {visible.map((item) => {
           const isActive = activeSection === item.id;
           return (
             <motion.button

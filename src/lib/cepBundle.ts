@@ -167,6 +167,8 @@ export interface BundleInput {
   result: PipelineResult;
   /** Overridable for reproducible archives in tests. */
   createdUtc?: string;
+  /** Demo-only inputs for the unvalidated external SU2 handoff. */
+  includeSu2Sidecar?: boolean;
 }
 
 /**
@@ -177,15 +179,21 @@ export interface BundleInput {
 export async function buildCepBundle(input: BundleInput): Promise<CepBundle> {
   const { result: r } = input;
   const createdUtc = input.createdUtc ?? new Date().toISOString();
+  const includeSu2Sidecar = input.includeSu2Sidecar ?? true;
 
-  // Phase 3 sidecar inputs, built from the shared geometry helper.
-  const su2MeshObj = inletMeshFor(DEFAULT_INLET, 120, 60);
-  const su2Mesh = writeSu2Mesh(su2MeshObj);
-  const su2Case = writeSu2Case({
-    design: DEFAULT_INLET,
-    atmosphere: atmosphereAt(DEFAULT_INLET.altitudeM),
-    meshFilename: 'inlet.su2',
-  });
+  // Demo-only sidecar inputs, built from the shared geometry helper. Avoid
+  // evaluating or placing these into the archive when the caller opts out.
+  let su2Mesh = '';
+  let su2Case = '';
+  if (includeSu2Sidecar) {
+    const su2MeshObj = inletMeshFor(DEFAULT_INLET, 120, 60);
+    su2Mesh = writeSu2Mesh(su2MeshObj);
+    su2Case = writeSu2Case({
+      design: DEFAULT_INLET,
+      atmosphere: atmosphereAt(DEFAULT_INLET.altitudeM),
+      meshFilename: 'inlet.su2',
+    });
+  }
 
   const files: { path: string; data: string; mediaType: string; description: string }[] = [
     {
@@ -218,25 +226,24 @@ export async function buildCepBundle(input: BundleInput): Promise<CepBundle> {
       mediaType: 'text/markdown',
       description: 'Verification report with the verdict and its limits',
     },
-    // ── Phase 3 sidecar inputs ───────────────────────────────────────────
-    // The mesh and case are generated from the same geometry the browser
-    // solver used, so a SU2 run would be comparable rather than merely similar.
-    // The Phase 2 inlet has a real first-order run with convergence and restart
-    // topology checks, but its exploratory shock metrics miss the 2% targets;
-    // higher-order attempts did not converge. The case note avoids claiming an
-    // inlet-physics validation.
-    {
-      path: 'su2/inlet.su2',
-      data: su2Mesh,
-      mediaType: 'application/octet-stream',
-      description: 'SU2 ASCII mesh of the Phase 2 inlet (markers: wall, far_top, inlet, outlet)',
-    },
-    {
-      path: 'su2/inlet.cfg',
-      data: su2Case,
-      mediaType: 'text/plain',
-      description: `SU2 v8.6 case for the inlet. ${su2StatusNote()}`,
-    },
+    ...(includeSu2Sidecar
+      ? [
+          // Demo-only sidecar inputs. They are deliberately absent from the
+          // production profile because the inlet is not physics-validated.
+          {
+            path: 'su2/inlet.su2',
+            data: su2Mesh,
+            mediaType: 'application/octet-stream',
+            description: 'SU2 ASCII mesh of the Phase 2 inlet (scaffold input; no physics verdict)',
+          },
+          {
+            path: 'su2/inlet.cfg',
+            data: su2Case,
+            mediaType: 'text/plain',
+            description: `SU2 v8.6 case for the inlet. ${su2StatusNote()}`,
+          },
+        ]
+      : []),
   ];
 
   // Hash the exact bytes that go into the archive.

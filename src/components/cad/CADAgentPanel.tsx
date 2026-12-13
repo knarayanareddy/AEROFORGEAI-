@@ -831,8 +831,8 @@ const CADAgentPanel: React.FC = () => {
             </div>
             <p className="text-xs" style={{ color: '#7688a6' }}>
               The outputs above are the deterministic parse and shock-chain re-solve for this prompt — nothing else ran.
-              No STEP, IGES, STL, BREP, PDF or JSON artifact exists yet. Exports unlock when the CAD worker and the
-              CEP path are attached (see the WP1 record in docs/external-agent-run-status.md), not before.
+              No CAD artifact exists in this panel. The browser wedge verification has its own narrowly scoped STEP/report/CEP download path; general CAD exports unlock only when a CAD worker and
+              validated CEP path are attached (see the WP1 record in docs/external-agent-run-status.md), not before.
             </p>
           </motion.div>
         )}

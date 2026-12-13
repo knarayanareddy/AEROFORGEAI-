@@ -10,6 +10,9 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
+    "check:production-profile": "node scripts/check-production-profile.mjs",
+    "build:production": "node scripts/build-production.mjs",
+    "check:production-bundle": "node scripts/check-production-bundle.mjs",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
@@ -21,6 +24,9 @@
     "test:inlet": "vitest run src/lib/inlet.golden.test.ts",
     "policy:check": "python3 oracle/opa_eval.py --out policy/rego_results.json",
     "k8s:check": "python3 oracle/validate_k8s.py deploy/k8s/*.yaml",
+    "check:container-lock": "python3 scripts/check-container-lock.py integration/container/image-lock.example.json --allow-unresolved",
+    "check:production-manifests": "python3 scripts/check-production-manifests.py --allow-placeholders",
+    "check:production-config": "python3 scripts/check-production-config.py --allow-incomplete",
     "sign:check": "npx tsx scripts/sign-bundle.ts && python3 oracle/verify_signature.py signed_bundle.zip signed_bundle.sig.json",
     "test:e2e": "playwright test"
   },

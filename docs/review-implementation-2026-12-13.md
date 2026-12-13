@@ -31,16 +31,20 @@ decision.
   job and a late submit cannot leave an unobserved worker or API job running.
 - Added regression tests for fallback cancellation and event-ID rollover.
 
-## Intentionally not implemented yet
+## Remaining promotion blockers
 
 The plan correctly recommends—but this checkout cannot safely fake—the following:
 
-- CadQuery/Gmsh/SU2 real-run promotion, mesh independence and physics grading;
-- PostgreSQL/object storage, OIDC, multi-tenant authorization and a durable queue;
-- Kubernetes worker sandboxing, managed signing keys, retention and recovery;
+- CadQuery/Gmsh/SU2 real-run promotion, mesh independence and calibrated physics grading;
+- the PostgreSQL/object-store durable adapter, production queue, and connected API/worker;
+- Kubernetes/Slurm last-mile deployment, managed signing keys, retention/restore drills,
+  and operational/security review;
 - FEA, an LLM gateway, retrieval, optimization or an AGPL slicer;
 - legal export-control rules, standards compliance or design allowables.
 
-Those items require an environment, ownership, controlled source data and
-release decisions. The existing local service and UI therefore retain their explicit
-`SCAFFOLD`, `NOT_RUN`, `SIMULATED` and `UNAVAILABLE` labels.
+Portable contracts and fail-closed foundations now exist for the durable service,
+OIDC/RBAC, content-addressed artifacts, evidence matrix, OpenAPI, Kubernetes,
+configuration checks, and operator handoff. They are not evidence that those
+external systems are connected or ready. The local service and extended demo UI
+therefore retain explicit `SCAFFOLD`, `NOT_RUN`, `SIMULATED` and `UNAVAILABLE`
+labels, while the production profile excludes them entirely.

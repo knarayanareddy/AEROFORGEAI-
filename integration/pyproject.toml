@@ -11,11 +11,14 @@ dependencies = [
   "starlette==1.10.0",
   "uvicorn[standard]==0.34.2",
   "pydantic==2.11.4",
+  "PyJWT[crypto]==2.15.1",
+  "cryptography==51.0.1",
 ]
 
 [project.optional-dependencies]
 test = ["pytest==9.0.3", "httpx2==2.18.1"]
 cad = ["cadquery==2.5.2", "gmsh==4.13.1"]
+durable = ["psycopg[binary]==3.2.10"]
 audit = ["pip-audit==2.9.0"]
 
 [project.scripts]

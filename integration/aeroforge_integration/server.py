@@ -25,8 +25,10 @@ from typing import Literal
 from uuid import uuid4
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
-from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
+
+from .metrics import Metrics
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -164,6 +166,16 @@ def create_app(*, data_dir: Path | None = None, token: str | None = None, runner
     app = FastAPI(title="AeroForge local job service", version="0.1.0", docs_url=None, redoc_url=None, openapi_url=None)
     app.state.store = store
     app.state.processes = processes
+    metrics = Metrics()
+    app.state.metrics = metrics
+
+    @app.middleware("http")
+    async def observe_requests(request: Request, call_next):
+        started = time.monotonic()
+        response = await call_next(request)
+        metrics.inc("aeroforge_requests_total", {"method": request.method, "status": str(response.status_code)})
+        metrics.observe("aeroforge_request_latency", time.monotonic() - started)
+        return response
 
     def authenticate(authorization: str | None = Header(default=None)) -> None:
         if len(configured_token) < 32:
@@ -254,6 +266,12 @@ def create_app(*, data_dir: Path | None = None, token: str | None = None, runner
     @app.get("/health")
     def health() -> dict[str, str]:
         return {"status": "ok", "mode": "local-only-harness"}
+
+    @app.get("/metrics", dependencies=[Depends(authenticate)])
+    def metrics_endpoint() -> PlainTextResponse:
+        # Keep metrics behind the same local auth in this harness. Production
+        # deployments should additionally restrict the scrape network path.
+        return PlainTextResponse(metrics.render(), media_type="text/plain; version=0.0.4")
 
     @app.post("/v1/jobs", status_code=202, dependencies=[Depends(authenticate)], response_model=None)
     async def submit_job(

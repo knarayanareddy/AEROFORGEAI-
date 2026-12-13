@@ -24,7 +24,8 @@ export type CFDSolver = 'openfoam' | 'fluent' | 'su2' | 'star-ccm+' | 'cfd++';
 
 export type MeshingEngine = 'snappyhexmesh' | 'gmsh' | 'pointwise' | 'ansa';
 
-export type ExportFormat = 'STEP' | 'IGES' | 'STL' | 'BREP' | 'OBJ' | 'DXF';
+/** Formats this release can actually generate; external formats are not implied. */
+export type ExportFormat = 'WEDGE_STEP' | 'VERIFICATION_REPORT' | 'CEP_BUNDLE';
 
 export type ComponentType =
   | 'scramjet-inlet'

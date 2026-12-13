@@ -1,0 +1,57 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: aeroforge-worker
+  namespace: aeroforge
+  labels:
+    app.kubernetes.io/name: aeroforge
+    app.kubernetes.io/component: worker
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: aeroforge
+      app.kubernetes.io/component: worker
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: aeroforge
+        app.kubernetes.io/component: worker
+    spec:
+      serviceAccountName: aeroforge-worker
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: worker
+          image: registry.example.invalid/aeroforge/worker@sha256:REPLACE_WITH_WORKER_IMAGE_DIGEST
+          imagePullPolicy: Always
+          command: ["python", "-m", "aeroforge_integration.worker"]
+          envFrom:
+            - configMapRef:
+                name: aeroforge-production-config
+            - secretRef:
+                name: aeroforge-production-secrets
+          resources:
+            requests:
+              cpu: "1"
+              memory: 1Gi
+            limits:
+              cpu: "4"
+              memory: 8Gi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: scratch
+              mountPath: /work
+      volumes:
+        - name: scratch
+          emptyDir:
+            sizeLimit: 20Gi

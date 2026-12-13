@@ -1,83 +1,68 @@
-import React, { useState } from 'react';
+import React, { Suspense, lazy, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import AeroForgeNavbar from './components/layout/AeroForgeNavbar';
-import AeroForgeSidebar from './components/layout/AeroForgeSidebar';
-import MissionControlDashboard from './components/dashboard/MissionControlDashboard';
-import CADAgentPanel from './components/cad/CADAgentPanel';
-import CFDAgentPanel from './components/cfd/CFDAgentPanel';
-import GeometryEnginePanel from './components/geometry/GeometryEnginePanel';
-import KnowledgeGraphPanel from './components/knowledge/KnowledgeGraphPanel';
-import ValidationEnginePanel from './components/validation/ValidationEnginePanel';
-import OptimizationPanel from './components/optimization/OptimizationPanel';
-import ExportHandoffPanel from './components/export/ExportHandoffPanel';
+import AeroForgeNavbar from '@aeroforge-navbar';
+import AeroForgeSidebar from '@aeroforge-sidebar';
+import MissionControlDashboard from '@aeroforge-dashboard';
 import type { AppSection } from './types/aeroforge';
-import { DemoBanner, ProvenanceChip, type DataSource } from './components/common/Provenance';
-import { WedgeVerificationPanel } from './components/phase1/WedgeVerificationPanel';
-import { ExportControlPanel } from './components/phase1/ExportControlPanel';
+import { ProvenanceChip, type DataSource } from '@aeroforge-provenance';
+import { ProfileBanner } from '@aeroforge-profile-banner';
+import { WedgeVerificationPanel } from '@aeroforge-wedge';
+import { isAllowedInProfile, isProductionProfile, PRODUCTION_SECTIONS } from './config/productionProfile';
 
-// Every routed panel must declare a provenance state and explanation. This
-// exhaustive map makes adding a new AppSection without an explicit source a
-// TypeScript error; the chip is rendered consistently above the panel content.
-const PANEL_PROVENANCE: Record<AppSection, { source: DataSource; detail: string }> = {
+// The demo entrypoint keeps the extended surface lazy. The production entrypoint
+// selected by main.tsx does not import this module or any extended panel code.
+const DemoSectionRenderer = lazy(() => import('@aeroforge-demo-sections').then((module) => ({ default: module.DemoSectionRenderer })));
+
+type CoreSection = 'dashboard' | 'phase1-wedge';
+
+const CORE_PROVENANCE: Record<CoreSection, { source: DataSource; detail: string }> = {
   dashboard: {
     source: 'unavailable',
     detail: 'Dashboard shows explicit unavailable states; no runtime telemetry or session backend is connected.',
   },
-  'phase1-wedge': {
-    source: 'mixed',
-    detail: 'The browser Euler wedge solve is computed when run; exact comparison values are derived. A separate first-order SU2 inlet run reached its residual target and passed restart topology, but the exploratory shock scan misses 2% and this UI does not attach solver outputs.',
-  },
-  'cad-agent': {
-    source: 'mixed',
-    detail: 'Engineering KPIs are derived from tested physics; CAD geometry and agent activity are illustrative. No CAD kernel or LLM is connected.',
-  },
-  'cfd-agent': {
-    source: 'mixed',
-    detail: 'Some inlet KPIs are derived; CFD fields, residuals and convergence displays are simulated. No external CFD solver is connected.',
-  },
-  'geometry-engine': {
-    source: 'simulated',
-    detail: 'Geometry controls and tool labels are a UI preview; this panel does not invoke a production CAD kernel.',
-  },
-  'knowledge-graph': {
-    source: 'simulated',
-    detail: 'Knowledge examples are local demo content; no graph or retrieval backend is connected.',
-  },
-  validation: {
-    source: 'evaluated',
-    detail: 'Some checks evaluate derived engineering values; standards labels are previews and are not a standards-compliance determination.',
-  },
-  optimization: {
-    source: 'simulated',
-    detail: 'Optimization activity is a deterministic demo; it does not run an optimizer against a solver.',
-  },
-  export: {
-    source: 'mixed',
-    detail: 'The Phase 4 policy preview runs local demonstration rules with illustrative thresholds; the adjacent handoff panel disables its download actions until a real export pipeline is attached.',
-  },
+  'phase1-wedge': isProductionProfile
+    ? {
+        source: 'solved',
+        detail: 'This production profile runs only the deterministic browser Euler wedge solver and compares its output with exact oblique-shock theory. It is a validated benchmark capability, not an external CFD or certification result.',
+      }
+    : {
+        source: 'mixed',
+        detail: 'The browser Euler wedge solve is computed when run; exact comparison values are derived. External-engine panels remain demo/scaffold and are not attached to this browser result.',
+      },
 };
 
-// ── Section Renderer ───────────────────────────────────────────────────────────
+const UnavailableSection: React.FC = () => (
+  <div className="af-glass-card p-5" role="status">
+    <ProvenanceChip
+      source="unavailable"
+      detail="This capability is excluded from the production profile until its external service, provenance, and validation gates are complete."
+    />
+    <h2 className="mt-3 text-lg font-semibold" style={{ color: '#e8f4ff' }}>Capability unavailable in this release</h2>
+    <p className="mt-2 text-xs" style={{ color: '#8ba8cc', lineHeight: 1.6 }}>
+      The production scope is {PRODUCTION_SECTIONS.join(' and ')}. This panel remains available only in the extended demo profile and cannot be used as an engineering result.
+    </p>
+  </div>
+);
+
 const SectionRenderer: React.FC<{
   section: AppSection;
-  onNavigate: (s: AppSection) => void;
+  onNavigate: (section: AppSection) => void;
 }> = ({ section, onNavigate }) => {
-  const sections: Record<AppSection, React.ReactNode> = {
-    dashboard: <MissionControlDashboard onNavigate={onNavigate} />,
-    'phase1-wedge': <WedgeVerificationPanel />,
-    'cad-agent': <CADAgentPanel />,
-    'cfd-agent': <CFDAgentPanel />,
-    'geometry-engine': <GeometryEnginePanel />,
-    'knowledge-graph': <KnowledgeGraphPanel />,
-    validation: <ValidationEnginePanel />,
-    optimization: <OptimizationPanel />,
-    export: (
-      <div className="space-y-4">
-        <ExportControlPanel />
-        <ExportHandoffPanel />
-      </div>
-    ),
-  };
+  const allowed = isAllowedInProfile(section);
+  const isCore = section === 'dashboard' || section === 'phase1-wedge';
+  const coreContent = section === 'dashboard'
+    ? <MissionControlDashboard onNavigate={onNavigate} />
+    : <WedgeVerificationPanel />;
+  const content = !allowed
+    ? <UnavailableSection />
+    : isCore
+      ? coreContent
+      : (
+        <Suspense fallback={<div className="af-glass-card p-4 text-xs" style={{ color: '#8ba8cc' }}>Loading panel…</div>}>
+          <DemoSectionRenderer section={section as Exclude<AppSection, CoreSection>} />
+        </Suspense>
+      );
+  const provenance = isCore ? CORE_PROVENANCE[section as CoreSection] : undefined;
 
   return (
     <AnimatePresence mode="wait">
@@ -88,75 +73,45 @@ const SectionRenderer: React.FC<{
         exit={{ opacity: 0, y: -10 }}
         transition={{ duration: 0.25 }}
       >
-        <div className="mb-3 flex justify-end" data-testid="panel-provenance">
-          <ProvenanceChip
-            source={PANEL_PROVENANCE[section].source}
-            detail={PANEL_PROVENANCE[section].detail}
-          />
-        </div>
-        {sections[section]}
+        {provenance && (
+          <div className="mb-3 flex justify-end" data-testid="panel-provenance">
+            <ProvenanceChip
+              source={allowed ? provenance.source : 'unavailable'}
+              detail={allowed ? provenance.detail : 'This panel is not part of the production profile.'}
+            />
+          </div>
+        )}
+        {content}
       </motion.div>
     </AnimatePresence>
   );
 };
 
-// ── Main App ───────────────────────────────────────────────────────────────────
 const App: React.FC = () => {
   const [activeSection, setActiveSection] = useState<AppSection>('dashboard');
+  const navigate = (section: AppSection) => {
+    if (isAllowedInProfile(section)) setActiveSection(section);
+  };
 
   return (
-    <>
-      {/* Main application */}
-        <div className="min-h-screen af-grid-bg" style={{ background: '#050810' }}>
-          {/* Navbar */}
-          <AeroForgeNavbar activeSection={activeSection} />
-
-          {/* Sidebar */}
-          <AeroForgeSidebar
-            activeSection={activeSection}
-            onSectionChange={setActiveSection}
-          />
-
-          {/* Main content */}
-          <main
-            className="pt-14 pl-56"
-            style={{ minHeight: '100vh' }}
-          >
-            <DemoBanner />
-            <div className="p-5">
-              <SectionRenderer
-                section={activeSection}
-                onNavigate={setActiveSection}
-              />
-            </div>
-          </main>
-
-          {/* Ambient background effects */}
-          <div
-            className="fixed inset-0 pointer-events-none"
-            style={{ zIndex: -1 }}
-          >
-            {/* Top-left glow */}
-            <div
-              className="absolute w-96 h-96 rounded-full opacity-5"
-              style={{
-                background: 'radial-gradient(circle, #00d4ff, transparent)',
-                top: '-100px',
-                left: '100px',
-              }}
-            />
-            {/* Bottom-right glow */}
-            <div
-              className="absolute w-80 h-80 rounded-full opacity-5"
-              style={{
-                background: 'radial-gradient(circle, #7c3aed, transparent)',
-                bottom: '0',
-                right: '0',
-              }}
-            />
-          </div>
+    <div className="min-h-screen af-grid-bg" style={{ background: '#050810' }}>
+      <AeroForgeNavbar activeSection={activeSection} />
+      <AeroForgeSidebar
+        activeSection={activeSection}
+        onSectionChange={navigate}
+        visibleSections={isProductionProfile ? PRODUCTION_SECTIONS : undefined}
+      />
+      <main className="pt-14 pl-56" style={{ minHeight: '100vh' }}>
+        <ProfileBanner />
+        <div className="p-5">
+          <SectionRenderer section={activeSection} onNavigate={navigate} />
         </div>
-    </>
+      </main>
+      <div className="fixed inset-0 pointer-events-none" style={{ zIndex: -1 }}>
+        <div className="absolute w-96 h-96 rounded-full opacity-5" style={{ background: 'radial-gradient(circle, #00d4ff, transparent)', top: '-100px', left: '100px' }} />
+        <div className="absolute w-80 h-80 rounded-full opacity-5" style={{ background: 'radial-gradient(circle, #7c3aed, transparent)', bottom: '0', right: '0' }} />
+      </div>
+    </div>
   );
 };
 

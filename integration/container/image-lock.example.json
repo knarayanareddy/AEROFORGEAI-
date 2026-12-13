@@ -1,0 +1,15 @@
+{
+  "schema": "aeroforge.container-lock.v1",
+  "image": "registry.example.invalid/aeroforge/cad-mesh-runner@sha256:REPLACE_WITH_REGISTRY_DIGEST",
+  "base_image": "python:3.11.11-slim-bookworm@sha256:REPLACE_WITH_APPROVED_BASE_DIGEST",
+  "su2": {
+    "version": "8.6.0",
+    "archive_sha256": "b306dcb7e76caec54e376542916aae14a32abd6c2f6fa8b871ec10ffe80b41ac"
+  },
+  "cadquery": "2.5.2",
+  "gmsh": "4.13.1",
+  "sbom": "build/container-provenance/sbom.cdx.json",
+  "vulnerability_scan": "build/container-provenance/trivy.json",
+  "signed_provenance": "build/container-provenance/attested-provenance.json",
+  "status": "OPERATOR_MUST_RESOLVE"
+}

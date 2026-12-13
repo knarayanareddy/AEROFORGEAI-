@@ -1,0 +1,164 @@
+openapi: 3.1.0
+info:
+  title: AeroForge Job API
+  version: 1.0.0
+  description: |
+    Versioned job contract for the browser transport and durable production
+    service. The current FastAPI implementation is local-only; this document is
+    the compatibility target for the PostgreSQL/object-store service.
+servers:
+  - url: https://api.example.invalid
+    description: Operator must replace with the reviewed staging/production origin.
+security:
+  - oidc: []
+tags:
+  - name: jobs
+  - name: artifacts
+paths:
+  /v1/jobs:
+    post:
+      operationId: submitJob
+      tags: [jobs]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WedgeJob'
+      responses:
+        '202':
+          description: Job accepted.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JobReceipt'
+        '200':
+          description: Idempotent replay of the original receipt.
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/Capacity' }
+  /v1/jobs/{jobId}:
+    parameters:
+      - $ref: '#/components/parameters/JobId'
+    get:
+      operationId: getJob
+      tags: [jobs]
+      responses:
+        '200':
+          description: Tenant/project-authorized job state.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Job'
+        '404': { $ref: '#/components/responses/NotFound' }
+  /v1/jobs/{jobId}/cancel:
+    post:
+      operationId: cancelJob
+      tags: [jobs]
+      parameters:
+        - $ref: '#/components/parameters/JobId'
+      responses:
+        '200':
+          description: Cancellation requested or terminal state returned.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CancelReceipt'
+  /v1/jobs/{jobId}/events:
+    get:
+      operationId: streamJobEvents
+      tags: [jobs]
+      parameters:
+        - $ref: '#/components/parameters/JobId'
+        - name: Last-Event-ID
+          in: header
+          required: false
+          schema: { type: integer, minimum: 0 }
+      responses:
+        '200':
+          description: Resumable server-sent events.
+          content:
+            text/event-stream:
+              schema: { type: string }
+  /v1/jobs/{jobId}/artifacts/{name}:
+    get:
+      operationId: downloadArtifact
+      tags: [artifacts]
+      parameters:
+        - $ref: '#/components/parameters/JobId'
+        - name: name
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: [manifest.json, aeroforge-run.zip, aeroforge-run.zip.sha256, api-runner.log]
+      responses:
+        '200':
+          description: Content-addressed artifact bytes.
+          headers:
+            ETag:
+              schema: { type: string }
+            X-Artifact-SHA256:
+              schema: { type: string, pattern: '^[0-9a-f]{64}$' }
+        '404': { $ref: '#/components/responses/NotFound' }
+components:
+  securitySchemes:
+    oidc:
+      type: openIdConnect
+      openIdConnectUrl: https://issuer.example.invalid/.well-known/openid-configuration
+  parameters:
+    JobId:
+      name: jobId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema: { type: string, pattern: '^[0-9a-f]{64}$' }
+  responses:
+    Unauthorized:
+      description: Authentication failed.
+    Conflict:
+      description: Idempotency or request conflict.
+    Capacity:
+      description: Tenant or platform concurrency quota exceeded.
+    NotFound:
+      description: Resource not found or not authorized for this principal.
+  schemas:
+    WedgeJob:
+      type: object
+      additionalProperties: false
+      required: [kind, mach, theta_deg, target_mesh_size_m]
+      properties:
+        kind: { type: string, const: wedge }
+        mach: { type: number, exclusiveMinimum: 1, maximum: 10 }
+        theta_deg: { type: number, exclusiveMinimum: 0, maximum: 20 }
+        target_mesh_size_m: { type: number, minimum: 0.005, maximum: 0.25 }
+    JobReceipt:
+      type: object
+      required: [id, status, events_url]
+      properties:
+        id: { type: string, format: uuid }
+        status: { type: string, enum: [queued] }
+        events_url: { type: string }
+    Job:
+      type: object
+      required: [id, status, request, created, updated]
+      properties:
+        id: { type: string, format: uuid }
+        status: { type: string, enum: [queued, running, succeeded, failed, cancelled] }
+        cancel_requested: { type: boolean }
+        request: { $ref: '#/components/schemas/WedgeJob' }
+        created: { type: number }
+        updated: { type: number }
+        error: { type: [string, 'null'] }
+    CancelReceipt:
+      type: object
+      required: [id, status]
+      properties:
+        id: { type: string, format: uuid }
+        status: { type: string, enum: [cancelling, cancelled, succeeded, failed] }

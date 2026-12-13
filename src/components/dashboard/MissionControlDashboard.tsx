@@ -5,6 +5,7 @@ import {
   GitBranch, CheckCircle, Zap, BarChart2
 } from 'lucide-react';
 import { ProvenanceChip } from '../common/Provenance';
+import { isProductionProfile } from '../../config/productionProfile';
 import type { AppSection } from '../../types/aeroforge';
 
 interface MissionControlDashboardProps {
@@ -232,67 +233,72 @@ const MissionControlDashboard: React.FC<MissionControlDashboardProps> = ({ onNav
 
         </div>
 
-        {/* Quick launch */}
-        <div className="relative flex flex-wrap gap-2 mt-4">
-          {[
-            { label: '▶ CAD Agent', color: '#00d4ff', section: 'cad-agent' as AppSection },
-            { label: '⟳ CFD Agent', color: '#00ff88', section: 'cfd-agent' as AppSection },
-            { label: '◈ Geometry', color: '#9f5ffb', section: 'geometry-engine' as AppSection },
-            { label: '⬡ Knowledge Graph', color: '#ffaa00', section: 'knowledge-graph' as AppSection },
-          ].map((btn) => (
-            <button
-              key={btn.label}
-              onClick={() => onNavigate(btn.section)}
-              className="text-xs font-semibold px-3 py-2 rounded-lg transition-all"
-              style={{
-                background: `${btn.color}12`,
-                border: `1px solid ${btn.color}25`,
-                color: btn.color,
-              }}
-              onMouseEnter={e => {
-                (e.currentTarget as HTMLButtonElement).style.background = `${btn.color}22`;
-                (e.currentTarget as HTMLButtonElement).style.transform = 'translateY(-1px)';
-              }}
-              onMouseLeave={e => {
-                (e.currentTarget as HTMLButtonElement).style.background = `${btn.color}12`;
-                (e.currentTarget as HTMLButtonElement).style.transform = 'none';
-              }}
-            >
-              {btn.label}
-            </button>
-          ))}
-        </div>
+        {/* Quick launch: external-engine demo panels are not advertised in the
+            production profile. */}
+        {!isProductionProfile && (
+          <div className="relative flex flex-wrap gap-2 mt-4">
+            {[
+              { label: '▶ CAD Agent', color: '#00d4ff', section: 'cad-agent' as AppSection },
+              { label: '⟳ CFD Agent', color: '#00ff88', section: 'cfd-agent' as AppSection },
+              { label: '◈ Geometry', color: '#9f5ffb', section: 'geometry-engine' as AppSection },
+              { label: '⬡ Knowledge Graph', color: '#ffaa00', section: 'knowledge-graph' as AppSection },
+            ].map((btn) => (
+              <button
+                key={btn.label}
+                onClick={() => onNavigate(btn.section)}
+                className="text-xs font-semibold px-3 py-2 rounded-lg transition-all"
+                style={{
+                  background: `${btn.color}12`,
+                  border: `1px solid ${btn.color}25`,
+                  color: btn.color,
+                }}
+                onMouseEnter={e => {
+                  (e.currentTarget as HTMLButtonElement).style.background = `${btn.color}22`;
+                  (e.currentTarget as HTMLButtonElement).style.transform = 'translateY(-1px)';
+                }}
+                onMouseLeave={e => {
+                  (e.currentTarget as HTMLButtonElement).style.background = `${btn.color}12`;
+                  (e.currentTarget as HTMLButtonElement).style.transform = 'none';
+                }}
+              >
+                {btn.label}
+              </button>
+            ))}
+          </div>
+        )}
       </motion.div>
 
       {/* ── Metric Cards — no backend, so no counts ───── */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <UnavailableCard
-          label="Knowledge Graph Nodes"
-          detail="No knowledge-graph backend is connected; there is nothing to count."
-          icon={<Database size={16} />}
-          color="#00d4ff"
-          onClick={() => onNavigate('knowledge-graph')}
-        />
-        <UnavailableCard
-          label="Graph Edges"
-          detail="No knowledge-graph backend is connected; there is nothing to count."
-          icon={<Share2 size={16} />}
-          color="#0066ff"
-          onClick={() => onNavigate('knowledge-graph')}
-        />
-        <UnavailableCard
-          label="AIAA Papers Indexed"
-          detail="No literature-indexing backend is connected; nothing has been indexed."
-          icon={<BarChart2 size={16} />}
-          color="#9f5ffb"
-          onClick={() => onNavigate('knowledge-graph')}
-        />
+        {!isProductionProfile && <>
+          <UnavailableCard
+            label="Knowledge Graph Nodes"
+            detail="No knowledge-graph backend is connected; there is nothing to count."
+            icon={<Database size={16} />}
+            color="#00d4ff"
+            onClick={() => onNavigate('knowledge-graph')}
+          />
+          <UnavailableCard
+            label="Graph Edges"
+            detail="No knowledge-graph backend is connected; there is nothing to count."
+            icon={<Share2 size={16} />}
+            color="#0066ff"
+            onClick={() => onNavigate('knowledge-graph')}
+          />
+          <UnavailableCard
+            label="AIAA Papers Indexed"
+            detail="No literature-indexing backend is connected; nothing has been indexed."
+            icon={<BarChart2 size={16} />}
+            color="#9f5ffb"
+            onClick={() => onNavigate('knowledge-graph')}
+          />
+        </>}
         <UnavailableCard
           label="Validation Checks Run"
-          detail="No validation run history is persisted; checks execute on demand in the validation panel only."
+          detail="No validation run history is persisted; checks execute on demand in the Wedge Verification panel only."
           icon={<Shield size={16} />}
           color="#00ff88"
-          onClick={() => onNavigate('validation')}
+          onClick={() => onNavigate('phase1-wedge')}
         />
       </div>
 
@@ -301,13 +307,22 @@ const MissionControlDashboard: React.FC<MissionControlDashboardProps> = ({ onNav
         {/* Left: Pipeline + Recent */}
         <div className="lg:col-span-2 space-y-4">
           <PipelineStatusWidget onNavigate={onNavigate} />
-          <RecentDesigns onNavigate={onNavigate} />
+          {!isProductionProfile && <RecentDesigns onNavigate={onNavigate} />}
         </div>
 
-        {/* Right: Telemetry + Autonomy */}
+        {/* Right: telemetry is unavailable without a backend; autonomy controls
+            are kept only in the extended demo profile. */}
         <div className="space-y-4">
-          <LiveTelemetry />
-          <AutonomySelector />
+          {!isProductionProfile && <LiveTelemetry />}
+          {!isProductionProfile && <AutonomySelector />}
+          {isProductionProfile && (
+            <div className="af-glass-card p-4">
+              <ProvenanceChip source="unavailable" detail="No runtime telemetry backend is connected." />
+              <p className="mt-3 text-xs" style={{ color: '#7688a6', lineHeight: 1.6 }}>
+                Runtime telemetry is not part of this browser-only release. Run-level evidence is retained only by the external gated runner when that infrastructure is supplied.
+              </p>
+            </div>
+          )}
         </div>
       </div>
 

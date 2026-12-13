@@ -45,8 +45,37 @@ jobs:
       - name: Build
         run: npm run build
 
+  production-profile:
+    name: Production profile scope and deployment hardening
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: integration/requirements.lock
+      - run: npm ci
+      - name: Enforce the narrow production scope
+        run: npm run build:production
+      - name: Check unresolved runner lock is visibly incomplete
+        run: npm run check:container-lock
+      - name: Check production Kubernetes foundation
+        run: npm run check:production-manifests
+      - name: Check production configuration fails closed
+        run: npm run check:production-config
+      - name: Check shell entrypoints
+        run: |
+          bash -n integration/run_wedge_pipeline.sh integration/run_wedge_matrix.sh integration/container/capture-provenance.sh
+          python3 -m py_compile scripts/check-container-lock.py scripts/check-production-config.py scripts/check-production-manifests.py
+
   browser-e2e:
-    name: Production browser worker and fallback
+    name: Browser worker and fallback (extended demo build)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
