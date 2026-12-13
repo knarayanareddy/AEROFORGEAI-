@@ -99,6 +99,10 @@ jobs:
             tail -200 /tmp/aeroforge-e2e.log
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$status" -ne 0 ]; then
+            detail=$(tail -80 /tmp/aeroforge-e2e.log | tr '\n' ' ' | cut -c1-1000)
+            echo "::error title=Playwright failure::$detail"
+          fi
           exit "$status"
 
   integration-contracts:
