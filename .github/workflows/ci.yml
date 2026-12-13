@@ -100,7 +100,7 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
           if [ "$status" -ne 0 ]; then
-            detail=$(tail -80 /tmp/aeroforge-e2e.log | tr '\n' ' ' | cut -c1-1000)
+            detail=$(grep -A8 -B4 -E 'Error:|Timeout|strict mode|locator\.' /tmp/aeroforge-e2e.log | tail -40 | tr '\n' ' ' | cut -c1-4000)
             echo "::error title=Playwright failure::$detail"
           fi
           exit "$status"
